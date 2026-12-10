@@ -69,6 +69,10 @@ pub fn parse_state(status: u16, body: &str) -> Result<ZonesVerdict, TransportErr
     Ok(ZonesVerdict { state, at_ms })
 }
 
+/// How far ahead of this clock the state may be dated and still count: more than this is a clock that is wrong, not a fresh state.
+/// The same figure as the safe heartbeat of HYDRA-UMC-SAFETY-ZONES and the heartbeat of the SPI bridge.
+pub const FUTURE_TOLERANCE_MS: u64 = 500;
+
 /// The decision for one answer (or for no answer). Fail closed.
 pub fn assess(
     verdict: &Result<ZonesVerdict, TransportError>,
@@ -92,7 +96,7 @@ pub fn assess(
         None => ZonesDecision::Unavailable {
             reason: "the zone monitor gave no readable time for its state".to_string(),
         },
-        Some(at) if at > now_ms.saturating_add(max_age_ms.min(2_000)) => {
+        Some(at) if at > now_ms.saturating_add(max_age_ms.min(FUTURE_TOLERANCE_MS)) => {
             ZonesDecision::Unavailable {
                 reason: "the state of the zone monitor is dated in the future".to_string(),
             }
@@ -287,7 +291,7 @@ pub(crate) mod tests {
             ZonesDecision::Unavailable { .. }
         ));
         assert!(matches!(
-            assess(&ready(Some(now + 60_000)), now, 5_000),
+            assess(&ready(Some(now + FUTURE_TOLERANCE_MS + 1)), now, 5_000),
             ZonesDecision::Unavailable { .. }
         ));
         assert!(matches!(
