@@ -277,10 +277,22 @@ fn load_twin_pass(
         }
         config.file = Some(path);
     }
-    config.ordered = has_flag(args, "--twin-pass-ordered")
-        || env::var("HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_ORDERED")
+    // the order and the pace of the passed trajectory are demanded unless the operator says otherwise (`--twin-pass-ordered` is still
+    // accepted and changes nothing)
+    config.ordered = !(has_flag(args, "--twin-pass-unordered")
+        || env::var("HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_UNORDERED")
             .map(|v| v == "1")
-            .unwrap_or(false);
+            .unwrap_or(false));
+    if let Some(text) = find_flag(args, "--twin-pass-early-ms")
+        .or_else(|| env::var("HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_EARLY_MS").ok())
+    {
+        config.early_ms = match text.trim() {
+            "off" => None,
+            number => Some(number.parse().map_err(|_| {
+                format!("--twin-pass-early-ms takes milliseconds or \"off\", not {number:?}")
+            })?),
+        };
+    }
     if has_flag(args, "--require-twin-pass")
         || env::var("HYDRA_UMC_HIL_BRIDGE_REQUIRE_TWIN_PASS")
             .map(|v| v == "1")

@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+- **A passed trajectory is sent in its order and at its pace:** the points of a verdict of the twin were matched one joint at a time, so the last point could be sent first, or joints of different samples combined into a posture nobody checked. By default every joint of a sample now goes before the next sample (a sender must send all of them), and a sample is not started before its time (`--twin-pass-early-ms`, 50 ms of slack, `off` to check only the order). `--twin-pass-unordered` restores the old matching. `--twin-pass-ordered` is still accepted and is now the default.
+
 ## [0.1.9] - Registered twin verdicts, ordered points and isolated requests
 
 - **A request that ends in a panic no longer costs a worker:** each request runs isolated, the worker (which also runs the watchdog) goes on, and the panic is counted in `workerPanics` of `GET /stats` and `hydra_umc_hil_bridge_worker_panics_total`.

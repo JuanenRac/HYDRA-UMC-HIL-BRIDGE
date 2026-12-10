@@ -42,7 +42,8 @@ blocked order.
 | `--require-twin-pass` | `HYDRA_UMC_HIL_BRIDGE_REQUIRE_TWIN_PASS=1` | Turns the verdict on at start and **locks it**: it cannot be turned off while the bridge runs. Needs the key and the robot. |
 | `--twin-robot-id NAME` | `HYDRA_UMC_HIL_BRIDGE_TWIN_ROBOT_ID` | The robot a verdict must be for. |
 | `--twin-pass-file FILE` | | Where the value is kept (`{"require_twin_pass": true}`), read at start and written by a change from HYDRA-UMC-SERVER. |
-| `--twin-pass-ordered` | `HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_ORDERED=1` | A point of a joint that is not the next one of the verdict is refused. Off by default. |
+| `--twin-pass-unordered` | `HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_UNORDERED=1` | Accepts the points in any order and at any pace. Without it every joint of a sample must be sent before any joint of the next sample. |
+| `--twin-pass-early-ms N` | `HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_EARLY_MS=N` | A sample is not started before the time between it and the previous one has passed, less this slack (default 50 ms, never more than half of that time). `off`: only the order is checked. |
 
 `GET /settings/twin-pass` answers `requireTwinPass`, `locked`, `persisted`, `ready` (key and robot set), `robotIdSet`, `keysConfigured` and `canChange`.
 `POST /settings/twin-pass` with `{"requireTwinPass": true|false, "confirm": true}` changes it. Only an administrator of HYDRA-UMC-SERVER can do it (a signed token with

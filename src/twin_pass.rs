@@ -16,7 +16,11 @@
 //! - it is for the robot this bridge drives (`--twin-robot-id`);
 //! - it is inside its window (a little future skew allowed);
 //! - the command is one of the points of that trajectory (same joint, same position), and each point is good for ONE command: a verdict
-//!   covers a whole trajectory, which is sent as many commands, so the verdict is not used up by the first, but a point is not sent twice.
+//!   covers a whole trajectory, which is sent as many commands, so the verdict is not used up by the first, but a point is not sent twice;
+//! - the points go in the order and at the pace of the trajectory: every joint of a sample is sent before any joint of the next one (the
+//!   twin checked postures, so the elbow of one sample with the shoulder of another is a posture nobody tried), and a sample is not
+//!   started before the time between it and the one before has passed (`--twin-pass-early-ms` of slack, never more than half of that time).
+//!   `--twin-pass-unordered` accepts the points in any order and at any pace.
 //!
 //! The text the twin signs, and the canonical text of the samples, are the ones of `src/dryrun.rs` of HYDRA-UMC-TWIN. This is in addition to
 //! the certificate of the risk report that every real command already needs (`certificate.rs`): both must hold.
@@ -36,6 +40,8 @@ pub const MAX_SAMPLES: usize = 20_000;
 pub const MAX_FUTURE_SKEW_MS: u64 = 1_000;
 /// Verdicts remembered at most (the oldest is forgotten first, an expired one before any other).
 pub const LEDGER_CAPACITY: usize = 1_024;
+/// How much earlier than the trajectory says a sample may be started, by default (network jitter).
+pub const DEFAULT_EARLY_MS: u64 = 50;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Sample {
@@ -96,6 +102,8 @@ struct Entry {
     valid_until_ms: u64,
     /// The points already sent: the sample and the joint, because a command moves one joint and a sample has all of them.
     used: HashSet<(usize, String)>,
+    /// When the first point of each sample was sent.
+    started: HashMap<usize, u64>,
 }
 
 /// The points of the trajectories already sent, per verdict.
@@ -117,15 +125,48 @@ impl VerdictLedger {
         }
     }
 
-    /// The first sample that moves `joint` and was not sent yet under this verdict: with the order demanded, the only one that may go.
-    pub fn next_unsent(&self, nonce: &str, joint: &str, samples: &[Sample]) -> Option<usize> {
-        let used = self.entries.get(nonce).map(|entry| &entry.used);
-        samples
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.joints.contains_key(joint))
-            .map(|(i, _)| i)
-            .find(|i| used.is_none_or(|u| !u.contains(&(*i, joint.to_string()))))
+    /// Whether a point of sample `index` may go now, with the order demanded: the sample before it was sent completely (every joint of
+    /// it) and, with `early_ms`, the time between the two samples has passed since that one was started, less the slack.
+    pub fn in_order(
+        &self,
+        nonce: &str,
+        index: usize,
+        samples: &[Sample],
+        early_ms: Option<u64>,
+        now_ms: u64,
+    ) -> Result<(), String> {
+        let Some(previous) = (0..index).rev().find(|i| !samples[*i].joints.is_empty()) else {
+            return Ok(());
+        };
+        let entry = self.entries.get(nonce);
+        let complete = samples[previous]
+            .joints
+            .keys()
+            .all(|joint| entry.is_some_and(|e| e.used.contains(&(previous, joint.clone()))));
+        if !complete {
+            return Err(format!(
+                "the points of a passed trajectory are accepted only in its order: every joint of sample {previous} goes before sample {index}"
+            ));
+        }
+        let (Some(early_ms), Some(entry)) = (early_ms, entry) else {
+            return Ok(());
+        };
+        if entry.started.contains_key(&index) {
+            return Ok(());
+        }
+        let Some(began) = entry.started.get(&previous) else {
+            return Ok(());
+        };
+        let planned_ms = ((samples[index].t - samples[previous].t) * 1_000.0).max(0.0) as u64;
+        let due_ms = planned_ms - early_ms.min(planned_ms / 2);
+        let passed_ms = now_ms.saturating_sub(*began);
+        if passed_ms < due_ms {
+            return Err(format!(
+                "too early: sample {index} of the passed trajectory is due in {} ms",
+                due_ms - passed_ms
+            ));
+        }
+        Ok(())
     }
 
     /// Remember that this point was sent.
@@ -150,11 +191,13 @@ impl VerdictLedger {
                 Entry {
                     valid_until_ms,
                     used: HashSet::new(),
+                    started: HashMap::new(),
                 },
             );
         }
         if let Some(entry) = self.entries.get_mut(nonce) {
             entry.used.insert((index, joint.to_string()));
+            entry.started.entry(index).or_insert(now_ms);
         }
     }
 
@@ -581,6 +624,48 @@ mod tests {
             .contains("already sent"));
         let again = run(&proof(), &command("elbow", 0.5), &ledger).unwrap();
         assert_eq!(again.index, 1);
+    }
+
+    #[test]
+    fn a_sample_goes_only_after_every_joint_of_the_one_before() {
+        let s = samples();
+        let mut ledger = VerdictLedger::default();
+        assert!(ledger.in_order(NONCE, 0, &s, None, NOW).is_ok());
+        // the last point first: a jump the twin never tried
+        assert!(ledger.in_order(NONCE, 2, &s, None, NOW).is_err());
+        ledger.mark(NONCE, NOW + 5_000, 0, "elbow", NOW);
+        // the elbow of sample 1 with the shoulder not yet in sample 0 is a posture nobody checked
+        assert!(ledger.in_order(NONCE, 1, &s, None, NOW).is_err());
+        assert!(ledger.in_order(NONCE, 0, &s, None, NOW).is_ok());
+        ledger.mark(NONCE, NOW + 5_000, 0, "shoulder", NOW);
+        assert!(ledger.in_order(NONCE, 1, &s, None, NOW).is_ok());
+        assert!(ledger.in_order(NONCE, 2, &s, None, NOW).is_err());
+    }
+
+    #[test]
+    fn a_sample_is_not_started_before_its_time() {
+        let s = samples(); // 0.1 s between samples
+        let mut ledger = VerdictLedger::default();
+        ledger.mark(NONCE, NOW + 5_000, 0, "elbow", NOW);
+        ledger.mark(NONCE, NOW + 5_000, 0, "shoulder", NOW + 5);
+        let early = ledger
+            .in_order(NONCE, 1, &s, Some(DEFAULT_EARLY_MS), NOW + 10)
+            .unwrap_err();
+        assert!(early.contains("too early"), "{early}");
+        assert!(ledger
+            .in_order(NONCE, 1, &s, Some(DEFAULT_EARLY_MS), NOW + 50)
+            .is_ok());
+        // a large slack never allows more than half of the planned time
+        assert!(ledger
+            .in_order(NONCE, 1, &s, Some(10_000), NOW + 49)
+            .is_err());
+        // once a sample was started its other joints go at once
+        ledger.mark(NONCE, NOW + 5_000, 1, "elbow", NOW + 100);
+        assert!(ledger
+            .in_order(NONCE, 1, &s, Some(DEFAULT_EARLY_MS), NOW + 100)
+            .is_ok());
+        // without the pace only the order counts
+        assert!(ledger.in_order(NONCE, 1, &s, None, NOW).is_ok());
     }
 
     #[test]

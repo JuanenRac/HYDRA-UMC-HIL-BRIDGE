@@ -216,7 +216,7 @@ pub struct InterlockConfig {
 
 /// The pass verdict of the twin as a condition of moving the real robot (see `twin_pass.rs`). The switch itself lives in the state of the server, so
 /// it can be changed while the bridge runs (`POST /settings/twin-pass`); this is where it starts and what it is tied to.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct TwinPassConfig {
     /// The value at start.
     pub required: bool,
@@ -226,8 +226,24 @@ pub struct TwinPassConfig {
     pub file: Option<std::path::PathBuf>,
     /// `--twin-robot-id`: the robot a verdict must be for. Without it the switch cannot be turned on.
     pub robot_id: String,
-    /// `--twin-pass-ordered`: the points of a trajectory are accepted only in its order, joint by joint. Off by default.
+    /// The points of a trajectory are accepted only in its order, every joint of a sample before the next one. On unless
+    /// `--twin-pass-unordered`.
     pub ordered: bool,
+    /// `--twin-pass-early-ms`: the slack of the pace of the trajectory (None, with `off`: only the order is checked).
+    pub early_ms: Option<u64>,
+}
+
+impl Default for TwinPassConfig {
+    fn default() -> Self {
+        Self {
+            required: false,
+            locked: false,
+            file: None,
+            robot_id: String::new(),
+            ordered: true,
+            early_ms: Some(crate::twin_pass::DEFAULT_EARLY_MS),
+        }
+    }
 }
 
 /// Everything `run_with_config` needs besides the socket.
@@ -968,6 +984,7 @@ fn handle_request(mut request: tiny_http::Request, shared: &Shared) {
                             recorder: config.recorder.as_deref(),
                             twin_pass_robot_id: &config.twin_pass.robot_id,
                             twin_pass_ordered: config.twin_pass.ordered,
+                            twin_pass_early_ms: config.twin_pass.early_ms,
                             require_identity_for_real: config.require_identity_for_real,
                         },
                         &info,
@@ -1164,8 +1181,10 @@ struct RouteContext<'a> {
     recorder: Option<&'a Recorder>,
     /// The robot a pass verdict of the twin must be for (`--twin-robot-id`).
     twin_pass_robot_id: &'a str,
-    /// `--twin-pass-ordered`.
+    /// Off with `--twin-pass-unordered`.
     twin_pass_ordered: bool,
+    /// `--twin-pass-early-ms`.
+    twin_pass_early_ms: Option<u64>,
     /// A real order needs an authenticated request (see `ServerConfig::require_identity_for_real`).
     require_identity_for_real: bool,
 }
@@ -1344,14 +1363,16 @@ fn handle_route(raw: &str, state: &mut State, context: &RouteContext, info: &Req
                         ),
                     };
                     Some(checked.and_then(|matched| {
-                        let next = proof.and_then(|p| {
-                            twin_pass_ledger.next_unsent(&matched.nonce, &command.joint, &p.samples)
-                        });
-                        if context.twin_pass_ordered && next != Some(matched.index) {
-                            Err("the points of a passed trajectory are accepted only in its order (--twin-pass-ordered)".to_string())
-                        } else {
-                            Ok(matched)
+                        if let (true, Some(p)) = (context.twin_pass_ordered, proof) {
+                            twin_pass_ledger.in_order(
+                                &matched.nonce,
+                                matched.index,
+                                &p.samples,
+                                context.twin_pass_early_ms,
+                                now_ms(),
+                            )?;
                         }
+                        Ok(matched)
                     }))
                 } else {
                     None
@@ -4193,18 +4214,20 @@ Content-Length: 500
     }
 
     #[test]
-    fn the_next_unsent_point_follows_the_trajectory() {
-        let mut ledger = VerdictLedger::default();
-        let samples: Vec<crate::twin_pass::Sample> = serde_json::from_str(
-            r#"[{"t":0.0,"joints":{"a":0.0}},{"t":0.1,"joints":{"b":1.0}},{"t":0.2,"joints":{"a":0.5}}]"#,
-        )
-        .unwrap();
-        assert_eq!(ledger.next_unsent("n", "a", &samples), Some(0));
-        ledger.mark("n", u64::MAX, 0, "a", 0);
-        assert_eq!(ledger.next_unsent("n", "a", &samples), Some(2));
-        ledger.mark("n", u64::MAX, 2, "a", 0);
-        assert_eq!(ledger.next_unsent("n", "a", &samples), None);
-        assert_eq!(ledger.next_unsent("n", "b", &samples), Some(1));
+    fn by_default_the_last_point_of_a_trajectory_is_not_accepted_first() {
+        assert!(TwinPassConfig::default().ordered);
+        let port = start_with(twin_pass_config(true));
+        let pass = twin_pass_json("pass", "arm-1");
+        let (_, jump) = post_with(
+            port,
+            "/route",
+            "",
+            &pass_body(1.5, &certificate_at(1.5, NONCE_A), Some(&pass)),
+        );
+        assert!(
+            jump.contains("BlockedByInterlock") && jump.contains("only in its order"),
+            "{jump}"
+        );
     }
 
     #[test]
@@ -4291,6 +4314,8 @@ Content-Length: 500
             again.contains("BlockedByInterlock") && again.contains("already sent"),
             "{again}"
         );
+        // the second sample is due 100 ms after the first
+        std::thread::sleep(std::time::Duration::from_millis(120));
         let (_, next) = post_with(
             port,
             "/route",
@@ -4329,7 +4354,7 @@ Content-Length: 500
                 locked,
                 robot_id: robot_id.to_string(),
                 file,
-                ordered: false,
+                ..TwinPassConfig::default()
             },
             ..certified_config()
         }
