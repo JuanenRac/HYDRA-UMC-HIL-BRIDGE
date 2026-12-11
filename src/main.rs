@@ -26,6 +26,7 @@ mod collision_shadow;
 mod dynamics_link;
 #[allow(dead_code)] // only the HMAC of the signed token is used
 mod hmac;
+mod host_guard;
 mod http_client;
 mod interlock;
 mod limits;

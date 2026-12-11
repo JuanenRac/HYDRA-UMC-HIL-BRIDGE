@@ -481,6 +481,11 @@ fn worker_loop(server: &Server, shared: &Shared) {
             Ok(None) => continue,
             Err(_) => break,
         };
+        let credential = shared.config.token.is_some() || shared.config.identity_key.is_some();
+        let Some(request) = crate::host_guard::screen(request, &server.server_addr(), credential)
+        else {
+            continue;
+        };
         answer_isolated(shared, || handle_request(request, shared));
     }
 }
@@ -2478,10 +2483,20 @@ mod tests {
         let status = post_raw(
             port,
             "/route",
-            "Content-Type: application/json\r\nOrigin: http://evil.example\r\n",
+            "Content-Type: application/json\r\nOrigin: http://localhost\r\n",
             body,
         );
         assert_eq!(status, 403);
+        // a page that came under another name does not get that far on an open bridge
+        assert_eq!(
+            post_raw(
+                port,
+                "/route",
+                "Content-Type: application/json\r\nOrigin: http://evil.example\r\n",
+                body,
+            ),
+            421
+        );
     }
 
     #[test]
