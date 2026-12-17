@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The coverage report names the lines no test reaches:** the `Coverage` workflow passes `--show-missing-lines`, so its log lists the uncovered lines of every file.
+
 ## [0.2.0] - Hardening and fixes
 
 - **The shared tool lock no longer names the removed workflow:** `tools/shared_tools.lock.json` drops `dashboard-dispatch.yml`, which is not part of the repository any more.
