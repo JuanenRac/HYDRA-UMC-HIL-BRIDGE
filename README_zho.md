@@ -328,7 +328,7 @@ HYDRA-UMC-HIL-BRIDGE/
 - **[HYDRA-UMC-STUDIO](https://github.com/JuanenRac/HYDRA-UMC-STUDIO)** — 具有实时多机器人 3D 可视化的网页控制面板 —— 一旦存在真实传输层,即可像操作真实机器人一样通过本桥接发送指令的 3 个客户端界面之一。
 - **[HYDRA-UMC-SUITE](https://github.com/JuanenRac/HYDRA-UMC-SUITE)** — 面向多台服务器的桌面(PySide6)集群指挥中心，打包为独立可执行文件 —— 一旦存在真实传输层,即可像操作真实机器人一样通过本桥接发送指令的 3 个客户端界面之一。
 - **[HYDRA-UMC-ANDROID-CONTROL](https://github.com/JuanenRac/HYDRA-UMC-ANDROID-CONTROL)** — 具有生物识别登录和配对 Wear OS 伴侣应用的原生 Android 控制应用 —— 一旦存在真实传输层,即可像操作真实机器人一样通过本桥接发送指令的 3 个客户端界面之一。
-- **[HYDRA-UMC-IOS-CONTROL](https://github.com/JuanenRac/HYDRA-UMC-IOS-CONTROL)** — 具有实时 WebSocket 同步的 iOS/iPadOS 控制应用(Flutter) —— 一旦存在真实传输层,即可像操作真实机器人一样通过本桥接发送指令的 3 个客户端界面之一。
+- **[HYDRA-UMC-IOS-CONTROL](https://github.com/JuanenRac/HYDRA-UMC-IOS-CONTROL)** — 具有实时 WebSocket 同步的 iOS/iPadOS 控制应用(SwiftUI) —— 一旦存在真实传输层,即可像操作真实机器人一样通过本桥接发送指令的 3 个客户端界面之一。
 - **[HYDRA-UMC-SERVER](https://github.com/JuanenRac/HYDRA-UMC-SERVER)** — 每个控制客户端真正通信的真实无头后端(REST/WebSocket) —— 这 3 个客户端界面背后的后端,一旦存在传输层,本桥接自身的 `route --mode real` 最终指向的真实控制器。
 
 **生态系统中的其他项目**

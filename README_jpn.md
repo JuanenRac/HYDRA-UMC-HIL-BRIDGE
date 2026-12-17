@@ -337,7 +337,7 @@ HYDRA-UMC-HIL-BRIDGE/
 - **[HYDRA-UMC-STUDIO](https://github.com/JuanenRac/HYDRA-UMC-STUDIO)** — リアルタイムのマルチロボット 3D 可視化を備えたウェブ制御ダッシュボード ——実際のトランスポートが存在すれば、あたかも物理ロボットであるかのように本ブリッジ経由でコマンドを送信できる 3 つのクライアントインターフェースのひとつ。
 - **[HYDRA-UMC-SUITE](https://github.com/JuanenRac/HYDRA-UMC-SUITE)** — 複数のサーバーを同時に扱えるデスクトップ(PySide6)スウォームコマンドセンター、スタンドアロン実行ファイルとしてパッケージ化 ——実際のトランスポートが存在すれば、あたかも物理ロボットであるかのように本ブリッジ経由でコマンドを送信できる 3 つのクライアントインターフェースのひとつ。
 - **[HYDRA-UMC-ANDROID-CONTROL](https://github.com/JuanenRac/HYDRA-UMC-ANDROID-CONTROL)** — 生体認証ログインとペアリングされた Wear OS コンパニオンを備えたネイティブ Android 制御アプリ ——実際のトランスポートが存在すれば、あたかも物理ロボットであるかのように本ブリッジ経由でコマンドを送信できる 3 つのクライアントインターフェースのひとつ。
-- **[HYDRA-UMC-IOS-CONTROL](https://github.com/JuanenRac/HYDRA-UMC-IOS-CONTROL)** — リアルタイム WebSocket 同期を備えた iOS/iPadOS 制御アプリ(Flutter) ——実際のトランスポートが存在すれば、あたかも物理ロボットであるかのように本ブリッジ経由でコマンドを送信できる 3 つのクライアントインターフェースのひとつ。
+- **[HYDRA-UMC-IOS-CONTROL](https://github.com/JuanenRac/HYDRA-UMC-IOS-CONTROL)** — リアルタイム WebSocket 同期を備えた iOS/iPadOS 制御アプリ(SwiftUI) ——実際のトランスポートが存在すれば、あたかも物理ロボットであるかのように本ブリッジ経由でコマンドを送信できる 3 つのクライアントインターフェースのひとつ。
 - **[HYDRA-UMC-SERVER](https://github.com/JuanenRac/HYDRA-UMC-SERVER)** — すべての制御クライアントが実際に通信する、本物のヘッドレスバックエンド(REST/WebSocket) ——これら 3 つのクライアントインターフェースすべての背後にあるバックエンドであり、トランスポートが存在すれば本ブリッジ自身の `route --mode real` が最終的に対象とする実際のコントローラー。
 
 **エコシステムの他のプロジェクト**
