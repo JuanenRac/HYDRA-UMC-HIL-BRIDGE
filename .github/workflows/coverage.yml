@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  COVERAGE_FLOOR: "92"
+  COVERAGE_FLOOR: "95"
 
 jobs:
   coverage:
@@ -36,7 +36,7 @@ jobs:
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
       - name: Run the tests under coverage
-        run: cargo llvm-cov --locked --all-targets --summary-only | tee cover.txt
+        run: cargo llvm-cov --locked --all-targets --summary-only --show-missing-lines | tee cover.txt
       - name: Report the coverage and enforce the floor
         shell: bash
         run: |

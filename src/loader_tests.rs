@@ -673,6 +673,118 @@ impl Noise {
     }
 }
 
+/// `ExitCode` cannot be compared, but its debug form can: the same number prints the same.
+fn exits(code: ExitCode, number: u8) -> bool {
+    format!("{code:?}") == format!("{:?}", ExitCode::from(number))
+}
+
+fn command(extra: &[&str]) -> Vec<String> {
+    let mut list = args(&["--joint", "shoulder", "--position", "0.5"]);
+    list.extend(args(extra));
+    list
+}
+
+#[test]
+fn the_route_command_refuses_input_it_cannot_read_with_status_two() {
+    let refused: [Vec<String>; 6] = [
+        args(&[]),
+        command(&[]),
+        command(&["--mode", "fast"]),
+        args(&["--mode", "simulation"]),
+        command(&["--mode", "real", "--collision-risk", "--distance", "far"]),
+        command(&["--mode", "real", "--clear-distance", "far"]),
+    ];
+    for list in refused {
+        assert!(exits(run_route(&list), 2), "{list:?}");
+    }
+}
+
+#[test]
+fn the_route_command_exits_by_what_the_bridge_decided() {
+    // the simulation is never gated
+    assert!(exits(run_route(&command(&["--mode", "simulation"])), 0));
+    // the real mode needs a report that says the way is clear
+    assert!(exits(run_route(&command(&["--mode", "real"])), 1));
+    assert!(exits(
+        run_route(&command(&["--mode", "real", "--collision-risk"])),
+        1
+    ));
+    assert!(exits(
+        run_route(&command(&[
+            "--mode",
+            "real",
+            "--collision-risk",
+            "--distance",
+            "0.01"
+        ])),
+        1
+    ));
+    let clear = ["--mode", "real", "--clear-distance", "2.0"];
+    assert!(exits(run_route(&command(&clear)), 0));
+    // a transport that fails is never reported as delivered
+    let mut cut = clear.to_vec();
+    cut.push("--transport-disconnected");
+    assert!(exits(run_route(&command(&cut)), 3));
+    let mut slow = clear.to_vec();
+    slow.extend([
+        "--transport-latency-ms",
+        "50",
+        "--transport-timeout-ms",
+        "10",
+    ]);
+    assert!(exits(run_route(&command(&slow)), 3));
+    let mut quick = clear.to_vec();
+    quick.extend([
+        "--transport-latency-ms",
+        "1",
+        "--transport-timeout-ms",
+        "10",
+    ]);
+    assert!(exits(run_route(&command(&quick)), 0));
+}
+
+#[test]
+fn the_mirror_command_shadows_a_valid_command_and_refuses_a_bad_one() {
+    assert!(exits(run_mirror(&command(&[])), 0));
+    assert!(exits(run_mirror(&args(&["--joint", "shoulder"])), 2));
+    assert!(exits(run_mirror(&args(&[])), 2));
+}
+
+#[test]
+fn the_comparison_with_the_dynamics_refuses_bad_input_with_status_two() {
+    let nothing = args(&[]);
+    assert!(exits(run_compare_dynamics(&nothing), 2));
+    let base = [
+        "--simulator",
+        "/no/such/simulator",
+        "--urdf",
+        "/no/such/robot.urdf",
+        "--recording",
+        "/no/such/recording.json",
+    ];
+    for bad in ["x", "-1", "NaN", "inf"] {
+        let mut list = args(&base);
+        list.extend(args(&["--max-deviation", bad]));
+        assert!(exits(run_compare_dynamics(&list), 2), "{bad}");
+    }
+    // a simulator that cannot be started is bad input too, with or without a limit
+    assert!(exits(run_compare_dynamics(&args(&base)), 2));
+    let mut limited = args(&base);
+    limited.extend(args(&["--max-deviation", "0.5", "--duration", "1"]));
+    assert!(exits(run_compare_dynamics(&limited), 2));
+    let started = crate::dynamics_link::run_simulator("/no/such/simulator", "robot.urdf", &[]);
+    assert!(err(started).contains("could not be started"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_simulator_that_refuses_or_prints_no_json_is_named() {
+    let refused = crate::dynamics_link::run_simulator("false", "robot.urdf", &[]);
+    assert!(err(refused).contains("the simulator refused"));
+    let babble = crate::dynamics_link::run_simulator("echo", "robot.urdf", &[]);
+    assert!(err(babble).contains("did not print JSON"));
+}
+
 /// The parsers of what other services answer never panic, and no mangled answer lets a command through without a recent READY.
 #[test]
 fn mangled_answers_never_panic_and_never_allow_without_a_recent_ready() {
