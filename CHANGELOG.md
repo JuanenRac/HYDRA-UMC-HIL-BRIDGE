@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 - **The coverage report names the lines no test reaches:** the `Coverage` workflow passes `--show-missing-lines`, so its log lists the uncovered lines of every file.
 
-- **Tests of the `route`, `mirror` and `compare-dynamics` commands and a higher coverage floor:** the exit status of `route` is tested for every refused input and for each decision of the bridge (sent in simulation, blocked with no report, an imminent collision or a clear way, a transport that is cut or too slow), `mirror` for a good and a bad command, and `compare-dynamics` for its refusals; a simulator that cannot be started, that refuses or that prints no JSON is named. The floor of the line coverage goes from 92 to 94.
+- **Tests of the `route`, `mirror` and `compare-dynamics` commands and a higher coverage floor:** the exit status of `route` is tested for every refused input and for each decision of the bridge (sent in simulation, blocked with no report, an imminent collision or a clear way, a transport that is cut or too slow), `mirror` for a good and a bad command, and `compare-dynamics` for its refusals; a simulator that cannot be started, that refuses or that prints no JSON is named. The floor of the line coverage goes from 92 to 95.
 
 ## [0.2.0] - Hardening and fixes
 
