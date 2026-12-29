@@ -1,0 +1,27 @@
+{
+  "screens": [
+    {
+      "file": "route.png",
+      "alt": {
+        "en": "Command routing",
+        "es": "Encaminado de órdenes",
+        "fr": "Routage des commandes",
+        "it": "Instradamento dei comandi",
+        "de": "Befehlsweiterleitung",
+        "zh": "指令路由",
+        "ja": "コマンドの振り分け",
+        "pt": "Encaminhamento de comandos"
+      },
+      "caption": {
+        "en": "`route` sends a command to the twin in simulation mode and refuses to forward it to real hardware when the twin reports a collision.",
+        "es": "`route` envía una orden al gemelo en modo simulación y se niega a reenviarla al hardware real cuando el gemelo avisa de una colisión.",
+        "fr": "`route` envoie une commande au jumeau en mode simulation et refuse de la transmettre au matériel réel quand le jumeau signale une collision.",
+        "it": "`route` invia un comando al gemello in modalità simulazione e rifiuta di inoltrarlo all'hardware reale quando il gemello segnala una collisione.",
+        "de": "`route` schickt im Simulationsmodus einen Befehl an den Zwilling und verweigert die Weitergabe an echte Hardware, wenn der Zwilling eine Kollision meldet.",
+        "zh": "`route` 在仿真模式下把指令发给数字孪生；当孪生报告碰撞时，拒绝将其转发给真实硬件。",
+        "ja": "`route` はシミュレーションモードでコマンドをツインに送り、ツインが衝突を報告すると実機への転送を拒否します。",
+        "pt": "`route` envia um comando ao gémeo em modo de simulação e recusa reencaminhá-lo para o hardware real quando o gémeo comunica uma colisão."
+      }
+    }
+  ]
+}
