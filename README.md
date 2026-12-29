@@ -111,6 +111,16 @@ flowchart LR
 * **Why `CommandSink::send()` returns a `Result` instead of `()`.** A real transport can fail to deliver (timeout, disconnect) independently of whether the interlock allowed the command through - if `send()` can't fail, the bridge has no way to avoid claiming success on a command that never actually arrived. `SimulatedTransport` exists specifically so that failure path is real and testable today, without waiting for a real transport to exist.
 * **Why `TransportFailure` is a separate `RouteOutcome` from `BlockedByInterlock`.** They are different kinds of "didn't happen": one is a deliberate safety refusal (the interlock decided not to forward it), the other is best-effort delivery that simply didn't complete. Collapsing them into one generic failure would hide which safety layer actually stopped the command - useful for debugging and for any future policy that treats them differently (e.g. retrying a transport failure is reasonable; retrying past an interlock block is not).
 
+## 🖼️ Screenshots
+
+Captured on a test bench with made-up sample data and no real installation behind them.
+
+<p align="center">
+  <img src="images/screenshots/route.png" alt="Command routing" width="100%">
+</p>
+
+<p align="center"><em>`route` sends a command to the twin in simulation mode and refuses to forward it to real hardware when the twin reports a collision.</em></p>
+
 ## ✨ Features
 
 * 🔑 **Optional Bearer token:** on loopback the API needs no token; away from loopback `serve` refuses to start without one (`--token-file` or `HYDRA_UMC_HIL_BRIDGE_TOKEN`). With a token set, every request must send `Authorization: Bearer <token>` (constant-time comparison); only `GET /stats`, the health path of the manifest, stays open. *(implemented)*
@@ -276,7 +286,7 @@ HYDRA-UMC-HIL-BRIDGE/
 ├── docs/                                        the command-line reference and the interlock certificate
 ├── systemd/                                     service unit for the CM5
 ├── tools/                                       build and test runner, version bump, CI validator, README and picture generators and checks
-├── images/                                      banner and the pictures of the README
+├── images/                                      README banner and screenshots
 ├── .github/                                     CI workflow and issue templates
 ├── hydra-umc.project.json                       manifest: version, maturity, family
 ├── CHANGELOG.md                                 what changed in each version

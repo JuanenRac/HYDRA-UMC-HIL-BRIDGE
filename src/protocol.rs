@@ -39,6 +39,18 @@ impl JointCommand {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Route to the real HYDRA-UMC controller (subject to the safety
+    /// interlock - see `interlock.rs`).
+    Real,
+    /// Route to HYDRA-UMC-TWIN only. Never gated by the interlock: the
+    /// whole point of simulation mode is to be able to see a predicted
+    /// collision play out, not have it silently swallowed.
+    Simulation,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,16 +153,4 @@ mod tests {
             assert!(serde_json::from_str::<Mode>(bad).is_err(), "{bad}");
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    /// Route to the real HYDRA-UMC controller (subject to the safety
-    /// interlock - see `interlock.rs`).
-    Real,
-    /// Route to HYDRA-UMC-TWIN only. Never gated by the interlock: the
-    /// whole point of simulation mode is to be able to see a predicted
-    /// collision play out, not have it silently swallowed.
-    Simulation,
 }

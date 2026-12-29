@@ -107,6 +107,16 @@ flowchart LR
 * **Porque o `CommandSink::send()` devolve um `Result` em vez de `()`.** Um transporte real pode falhar a entrega (tempo esgotado, desligado) independentemente de o interbloqueio ter deixado passar o comando - se o `send()` não puder falhar, a ponte não tem forma de evitar declarar sucesso num comando que nunca chegou. O `SimulatedTransport` existe precisamente para que esse caminho de falha seja real e testável hoje, sem esperar que exista um transporte real.
 * **Porque o `TransportFailure` é um `RouteOutcome` separado de `BlockedByInterlock`.** São tipos diferentes de "não aconteceu": um é uma recusa de segurança deliberada (o interbloqueio decidiu não o reencaminhar), o outro é uma entrega de melhor esforço que simplesmente não se completou. Fundi-los numa falha genérica esconderia que camada de segurança parou realmente o comando - útil para depuração e para qualquer política futura que os trate de forma diferente (p. ex. repetir uma falha de transporte é razoável; repetir por cima de um bloqueio do interbloqueio não é).
 
+## 🖼️ Capturas de ecrã
+
+Capturadas numa bancada de testes com dados de exemplo inventados e sem qualquer instalação real por trás.
+
+<p align="center">
+  <img src="images/screenshots/route.png" alt="Encaminhamento de comandos" width="100%">
+</p>
+
+<p align="center"><em>`route` envia um comando ao gémeo em modo de simulação e recusa reencaminhá-lo para o hardware real quando o gémeo comunica uma colisão.</em></p>
+
 ## ✨ Funcionalidades
 
 * 🔑 **Token Bearer opcional:** em loopback a API não precisa de token; fora do loopback `serve` recusa-se a arrancar sem um (`--token-file` ou `HYDRA_UMC_HIL_BRIDGE_TOKEN`). Com um token definido, todo o pedido tem de enviar `Authorization: Bearer <token>` (comparação em tempo constante); só `GET /stats`, o caminho de saúde do manifesto, fica aberto. *(implementado)*
@@ -272,7 +282,7 @@ HYDRA-UMC-HIL-BRIDGE/
 ├── docs/                                        a referência da linha de comandos e o certificado de interbloqueio
 ├── systemd/                                     unidade de serviço para o CM5
 ├── tools/                                       executor de compilação e testes, subida de versão, validador de CI, geradores e verificações de README e imagens
-├── images/                                      faixa e imagens do README
+├── images/                                      Banner e capturas do README
 ├── .github/                                     fluxo de CI e modelos de questões
 ├── hydra-umc.project.json                       manifesto: versão, maturidade, família
 ├── CHANGELOG.md                                 o que mudou em cada versão

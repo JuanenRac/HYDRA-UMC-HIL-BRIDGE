@@ -111,6 +111,16 @@ flowchart LR
 * **Por qué `CommandSink::send()` devuelve un `Result` en vez de `()`.** Un transporte real puede fallar en la entrega (timeout, desconexión) con independencia de si el enclavamiento permitió el comando - si `send()` no puede fallar, el puente no tiene forma de evitar afirmar éxito ante un comando que nunca llegó de verdad. `SimulatedTransport` existe justamente para que ese camino de fallo sea real y testeable hoy, sin esperar a que exista un transporte real.
 * **Por qué `TransportFailure` es un `RouteOutcome` separado de `BlockedByInterlock`.** Son dos tipos distintos de "no ocurrió": uno es un rechazo deliberado de seguridad (el enclavamiento decidió no reenviarlo), el otro es una entrega de mejor esfuerzo que simplemente no se completó. Fusionarlos en un fallo genérico ocultaría qué capa de seguridad detuvo realmente el comando - útil para depurar y para cualquier política futura que los trate de forma distinta (reintentar un fallo de transporte es razonable; reintentar tras un bloqueo del enclavamiento no lo es).
 
+## 🖼️ Capturas de pantalla
+
+Capturadas en un banco de pruebas con datos de ejemplo inventados y sin ninguna instalación real detrás.
+
+<p align="center">
+  <img src="images/screenshots/route.png" alt="Encaminado de órdenes" width="100%">
+</p>
+
+<p align="center"><em>`route` envía una orden al gemelo en modo simulación y se niega a reenviarla al hardware real cuando el gemelo avisa de una colisión.</em></p>
+
 ## ✨ Funciones
 
 * 🔑 **Token Bearer opcional:** en loopback la API no necesita token; fuera de loopback `serve` se niega a arrancar sin uno (`--token-file` o `HYDRA_UMC_HIL_BRIDGE_TOKEN`). Con un token configurado, toda petición debe enviar `Authorization: Bearer <token>` (comparación en tiempo constante); solo `GET /stats`, la ruta de salud del manifiesto, queda abierta. *(implementado)*
@@ -276,7 +286,7 @@ HYDRA-UMC-HIL-BRIDGE/
 ├── docs/                                        la referencia de la línea de órdenes y el certificado de enclavamiento
 ├── systemd/                                     unidad de servicio para la CM5
 ├── tools/                                       ejecutor de compilación y pruebas, subida de versión, validador de CI, generadores y comprobaciones de README e imágenes
-├── images/                                      banner y las imágenes del README
+├── images/                                      Banner y capturas del README
 ├── .github/                                     flujo de CI y plantillas de incidencias
 ├── hydra-umc.project.json                       manifiesto: versión, madurez, familia
 ├── CHANGELOG.md                                 qué cambió en cada versión

@@ -112,6 +112,16 @@ flowchart LR
 * **为何 `CommandSink::send()` 返回 `Result` 而非 `()`。** 无论联锁是否放行了该指令，真实传输层都可能送达失败（超时、断开）——如果 `send()` 不能失败，桥接服务就无法避免在指令从未真正到达时仍宣称成功。`SimulatedTransport` 存在的意义正是让这条失败路径在今天就是真实且可测试的，而不必等到真实传输层出现。
 * **为何 `TransportFailure` 是与 `BlockedByInterlock` 分开的 `RouteOutcome`。** 这是两种不同的「没有发生」：一种是刻意的安全拒绝（联锁决定不转发），另一种是尽力而为的投递未能完成。把两者合并成一个通用失败会掩盖到底是哪一层安全机制真正拦下了指令——这对调试有用，也为未来可能区别对待两者的策略留出空间（重试一次传输失败是合理的；重试一次联锁拦截则不是）。
 
+## 🖼️ 屏幕截图
+
+在测试台上使用虚构的示例数据截取，背后没有真实的安装。
+
+<p align="center">
+  <img src="images/screenshots/route.png" alt="指令路由" width="100%">
+</p>
+
+<p align="center"><em>`route` 在仿真模式下把指令发给数字孪生；当孪生报告碰撞时，拒绝将其转发给真实硬件。</em></p>
+
 ## ✨ 功能
 
 * 🔑 **可选的 Bearer 令牌：** 在回环地址上 API 不需要令牌；在非回环地址上，没有令牌 `serve` 就拒绝启动（`--token-file` 或 `HYDRA_UMC_HIL_BRIDGE_TOKEN`）。设置令牌后，每个请求都必须发送 `Authorization: Bearer <token>`（恒定时间比较）；只有清单声明的健康路径 `GET /stats` 保持开放。*(已实现)*
@@ -285,7 +295,7 @@ HYDRA-UMC-HIL-BRIDGE/
 ├── docs/                                        命令行参考与联锁证书
 ├── systemd/                                     CM5 的服务单元
 ├── tools/                                       构建与测试运行器、版本提升、CI 校验、README 与图片的生成和检查
-├── images/                                      横幅图与 README 的图片
+├── images/                                      README 横幅和截图
 ├── .github/                                     CI 工作流和 Issue 模板
 ├── hydra-umc.project.json                       清单：版本、成熟度、系列
 ├── CHANGELOG.md                                 每个版本的变化

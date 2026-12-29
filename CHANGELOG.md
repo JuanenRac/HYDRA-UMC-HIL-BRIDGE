@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `protocol.rs`: the `Mode` type is declared above the test module, so the lint step of CI passes again.
+
+### Added
+
+- A screenshot in the README, in the eight languages, from a real run with made-up sample data.
+
 - READMEs: the safety note says which real machines motion commands have moved (a 3D printer and a pick and place machine, not a CNC or a laser).
 
 ## [0.2.1] - More command tests and current project tools
