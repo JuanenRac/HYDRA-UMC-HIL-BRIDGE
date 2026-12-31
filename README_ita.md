@@ -183,7 +183,7 @@ Tre interruttori in più, tutti disattivati per impostazione predefinita. `--saf
 Richiede una toolchain Rust stabile recente (`cargo`); Python 3 serve solo per gli strumenti del progetto.
 
 ```bash
-cargo test                                                    # 115 tests, no hardware
+cargo test                                                    # 289 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
@@ -200,7 +200,7 @@ Richiede il toolchain Rust (`cargo`/`rustc`, installabile via [rustup](https://r
 
 ```bash
 # Linux / macOS
-./build.sh   # `cargo test` (115 test), poi `cargo build --release`
+./build.sh   # `cargo test` (289 test), poi `cargo build --release`
 ./run.sh     # esegue target/release/hydra-umc-hil-bridge, stampa nome + version + ruolo
 ```
 

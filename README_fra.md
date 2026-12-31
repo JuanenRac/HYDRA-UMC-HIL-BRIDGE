@@ -184,7 +184,7 @@ Trois interrupteurs de plus, tous désactivés par défaut. `--safety-zones-url`
 Nécessite une chaîne d'outils Rust stable récente (`cargo`) ; Python 3 n'est nécessaire que pour les outils du projet.
 
 ```bash
-cargo test                                                    # 115 tests, no hardware
+cargo test                                                    # 289 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
@@ -201,7 +201,7 @@ Nécessite la chaîne d'outils Rust (`cargo`/`rustc`, à installer via [rustup](
 
 ```bash
 # Linux / macOS
-./build.sh   # `cargo test` (115 tests), puis `cargo build --release`
+./build.sh   # `cargo test` (289 tests), puis `cargo build --release`
 ./run.sh     # exécute target/release/hydra-umc-hil-bridge, affiche nom + version + rôle
 ```
 

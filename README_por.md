@@ -179,7 +179,7 @@ Mais três interruptores, todos desativados por defeito. `--safety-zones-url` (c
 Requer uma cadeia de ferramentas Rust estável recente (`cargo`); o Python 3 só é preciso para as ferramentas do projeto.
 
 ```bash
-cargo test                                                    # 115 tests, no hardware
+cargo test                                                    # 289 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
@@ -196,7 +196,7 @@ Requer a cadeia de ferramentas Rust (`cargo`/`rustc`, instale com o [rustup](htt
 
 ```bash
 # Linux / macOS
-./build.sh   # `cargo test` (115 testes), depois `cargo build --release`
+./build.sh   # `cargo test` (289 testes), depois `cargo build --release`
 ./run.sh     # executa target/release/hydra-umc-hil-bridge, imprime nome + versão + função
 ```
 

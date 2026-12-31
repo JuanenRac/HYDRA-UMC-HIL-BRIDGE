@@ -186,7 +186,7 @@ flowchart LR
 最近の安定版 Rust ツールチェーン（`cargo`）が必要です。Python 3 はプロジェクトのツールにだけ必要です。
 
 ```bash
-cargo test                                                    # 115 tests, no hardware
+cargo test                                                    # 289 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
@@ -204,7 +204,7 @@ Rust ツールチェーン（`cargo`/`rustc`、[rustup](https://rustup.rs) 経�
 
 ```bash
 # Linux / macOS
-./build.sh   # 、`cargo test`（115 件のテスト）、その後 `cargo build --release`
+./build.sh   # 、`cargo test`（289 件のテスト）、その後 `cargo build --release`
 ./run.sh     # target/release/hydra-umc-hil-bridge を実行し、名前 + バージョン + 役割を表示
 ```
 

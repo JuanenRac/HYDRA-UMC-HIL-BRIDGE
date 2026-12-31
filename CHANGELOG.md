@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- READMEs: the build section states the current number of Rust tests (289).
+
 ### Changed
 
 - The README files in the eight languages state the current number of automated tests, 289.

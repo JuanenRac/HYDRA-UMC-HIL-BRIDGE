@@ -183,7 +183,7 @@ Three more switches, all off by default. `--safety-zones-url` (with `--safety-zo
 Requires a recent stable Rust toolchain (`cargo`); Python 3 is needed only for the project tools.
 
 ```bash
-cargo test                                                    # 115 tests, no hardware
+cargo test                                                    # 289 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
@@ -200,7 +200,7 @@ Requires the Rust toolchain (`cargo`/`rustc`, install via [rustup](https://rustu
 
 ```bash
 # Linux / macOS
-./build.sh   # `cargo test` (115 tests), then `cargo build --release`
+./build.sh   # `cargo test` (289 tests), then `cargo build --release`
 ./run.sh     # runs target/release/hydra-umc-hil-bridge, prints name + version + role
 ```
 
