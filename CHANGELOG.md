@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- The README files in the eight languages state the current number of automated tests, 289.
+
 ### Fixed
 
 - `protocol.rs`: the `Mode` type is declared above the test module, so the lint step of CI passes again.
