@@ -184,7 +184,7 @@ flowchart LR
 需要较新的稳定版 Rust 工具链（`cargo`）；Python 3 仅用于项目工具。
 
 ```bash
-cargo test                                                    # 115 tests, no hardware
+cargo test                                                    # 289 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
@@ -202,7 +202,7 @@ CI 运行 `HYDRA_UMC_CI=1 python tools/ci_validate.py`，检查清单、文档�
 
 ```bash
 # Linux / macOS
-./build.sh   # 、`cargo test`（115 个测试），然后执行 `cargo build --release`
+./build.sh   # 、`cargo test`（289 个测试），然后执行 `cargo build --release`
 ./run.sh     # 运行 target/release/hydra-umc-hil-bridge，打印名称 + 版本 + 角色
 ```
 

@@ -184,7 +184,7 @@ Drei weitere Schalter, alle standardmäßig aus. `--safety-zones-url` (mit `--sa
 Benötigt eine aktuelle stabile Rust-Toolchain (`cargo`); Python 3 ist nur für die Projektwerkzeuge nötig.
 
 ```bash
-cargo test                                                    # 115 tests, no hardware
+cargo test                                                    # 289 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
@@ -201,7 +201,7 @@ Erfordert die Rust-Toolchain (`cargo`/`rustc`, Installation via [rustup](https:/
 
 ```bash
 # Linux / macOS
-./build.sh   # `cargo test` (115 Tests), dann `cargo build --release`
+./build.sh   # `cargo test` (289 Tests), dann `cargo build --release`
 ./run.sh     # führt target/release/hydra-umc-hil-bridge aus, gibt Name + Version + Rolle aus
 ```
 
