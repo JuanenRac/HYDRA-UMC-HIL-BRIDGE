@@ -60,6 +60,59 @@ pub struct Verdict {
     pub nonce: String,
     pub key_id: String,
     pub signature: String,
+    /// What the verdict was computed with, signed apart (an older twin sends neither field).
+    #[serde(default)]
+    pub context: Option<CheckContext>,
+    #[serde(default)]
+    pub context_signature: Option<String>,
+}
+
+pub const CONTEXT_DOMAIN: &str = "hydra-umc-dryrun-context-v1";
+
+/// The digests of the files and the positions that completed the samples (`CheckContext` in `src/dryrun.rs` of HYDRA-UMC-TWIN).
+#[derive(Debug, Clone, Deserialize)]
+pub struct CheckContext {
+    pub urdf_sha256: String,
+    pub physics_config_sha256: String,
+    pub zones_sha256: String,
+    pub collision_config_sha256: String,
+    pub collision_checked: bool,
+    pub completed_joints: BTreeMap<String, f64>,
+}
+
+/// The text the context signature covers.
+pub fn context_signed_text(c: &CheckContext, key_id: &str, nonce: &str) -> String {
+    let joints = c
+        .completed_joints
+        .iter()
+        .map(|(name, position)| format!("{name}={position:?}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "{CONTEXT_DOMAIN}\n{key_id}\n{nonce}\n{}\n{}\n{}\n{}\n{}\n{joints}",
+        c.urdf_sha256,
+        c.physics_config_sha256,
+        c.zones_sha256,
+        c.collision_config_sha256,
+        c.collision_checked
+    )
+}
+
+/// With `--twin-require-context` a verdict must say what it was made with, and must have looked for collisions. Its signature is checked by
+/// [`check_proof`], whether the switch is on or not.
+pub fn require_context(required: bool, verdict: &Verdict) -> Result<(), String> {
+    if !required {
+        return Ok(());
+    }
+    match &verdict.context {
+        None => Err(
+            "this bridge requires the signed context of the verdict, and the twin sent none".into(),
+        ),
+        Some(c) if !c.collision_checked => {
+            Err("the twin did not look for collisions when it made this verdict".into())
+        }
+        Some(_) => Ok(()),
+    }
 }
 
 /// What a real command carries when the switch is on: the answer of the twin as it came, and the samples it was made for.
@@ -284,6 +337,23 @@ pub fn check_proof(
     {
         return Err("the verdict signature is not valid".into());
     }
+    match (&v.context, &v.context_signature) {
+        (None, None) => {}
+        (Some(context), Some(signature)) => {
+            let bytes: [u8; 64] = decode_hex(signature)
+                .ok()
+                .and_then(|b| b.try_into().ok())
+                .ok_or("the context signature is not 64 bytes of hexadecimal")?;
+            let text = context_signed_text(context, &v.key_id, &v.nonce);
+            if key
+                .verify(text.as_bytes(), &Signature::from_bytes(&bytes))
+                .is_err()
+            {
+                return Err("the signature of the verdict context is not valid".into());
+            }
+        }
+        _ => return Err("the verdict has a context without its signature, or the reverse".into()),
+    }
     match v.verdict.as_str() {
         "pass" => {}
         "fail" => return Err("the twin did not pass this trajectory (verdict: fail)".into()),
@@ -394,6 +464,8 @@ mod tests {
             nonce: NONCE.to_string(),
             key_id: key_id(),
             signature: String::new(),
+            context: None,
+            context_signature: None,
         };
         let signature = signing_key().sign(signed_text(&v, &sha).as_bytes());
         v.signature = crate::hmac::to_hex(&signature.to_bytes());
@@ -724,5 +796,42 @@ mod tests {
             &VerdictLedger::default()
         )
         .is_ok());
+    }
+
+    #[test]
+    fn a_context_must_carry_a_valid_signature_and_can_be_required() {
+        let keys = keys();
+        let mut p = proof();
+        let (now, robot) = (p.verdict.issued_at_ms + 1, p.verdict.robot_id.clone());
+        assert!(require_context(true, &p.verdict).is_err());
+        let context = CheckContext {
+            urdf_sha256: "a".into(),
+            physics_config_sha256: "b".into(),
+            zones_sha256: "c".into(),
+            collision_config_sha256: "d".into(),
+            collision_checked: true,
+            completed_joints: BTreeMap::from([("elbow".to_string(), 0.5)]),
+        };
+        let text = context_signed_text(&context, &p.verdict.key_id, &p.verdict.nonce);
+        assert_eq!(
+            text,
+            format!(
+                "hydra-umc-dryrun-context-v1\n{}\n{}\na\nb\nc\nd\ntrue\nelbow=0.5",
+                p.verdict.key_id, p.verdict.nonce
+            )
+        );
+        p.verdict.context_signature = Some(crate::hmac::to_hex(
+            &signing_key().sign(text.as_bytes()).to_bytes(),
+        ));
+        p.verdict.context = Some(context);
+        check_proof(&p, &keys, &robot, now).unwrap();
+        require_context(true, &p.verdict).unwrap();
+        // another zones file than the one signed
+        if let Some(c) = p.verdict.context.as_mut() {
+            c.zones_sha256 = "e".into();
+        }
+        assert!(check_proof(&p, &keys, &robot, now).is_err());
+        p.verdict.context_signature = None;
+        assert!(check_proof(&p, &keys, &robot, now).is_err());
     }
 }

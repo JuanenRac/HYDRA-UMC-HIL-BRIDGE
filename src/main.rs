@@ -148,6 +148,7 @@ fn options_of(command: &str) -> Option<(&'static [&'static str], &'static [&'sta
                 "--sim-robot",
                 "--twin-pass-ordered",
                 "--twin-pass-unordered",
+                "--twin-require-context",
             ],
         )),
         _ => None,
@@ -391,6 +392,10 @@ fn load_twin_pass(
             })?),
         };
     }
+    config.require_context = has_flag(args, "--twin-require-context")
+        || env::var("HYDRA_UMC_HIL_BRIDGE_TWIN_REQUIRE_CONTEXT")
+            .map(|v| v == "1")
+            .unwrap_or(false);
     if has_flag(args, "--require-twin-pass")
         || env::var("HYDRA_UMC_HIL_BRIDGE_REQUIRE_TWIN_PASS")
             .map(|v| v == "1")
