@@ -6,8 +6,8 @@
 //! Optional Bearer token for the HTTP API.
 //!
 //! On loopback the API needs no token (the only caller is the machine itself) unless one is set. Away from loopback a token is
-//! mandatory: `serve` refuses to start without one. With a token set, every request except `GET /stats` (the health path of the
-//! manifest) must carry `Authorization: Bearer <token>`; the comparison takes constant time. The token comes from a file
+//! mandatory: `serve` refuses to start without one. With a token set, every request except `GET /stats` (the counters,
+//! left open) must carry `Authorization: Bearer <token>`; the comparison takes constant time. The token comes from a file
 //! (`--token-file`) or the `HYDRA_UMC_HIL_BRIDGE_TOKEN` environment variable.
 
 use std::net::IpAddr;

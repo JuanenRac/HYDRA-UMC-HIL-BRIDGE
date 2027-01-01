@@ -156,6 +156,7 @@
             "pt": "a referência da linha de comandos e o certificado de interbloqueio"
           }
         },
+        {"name": "tests/", "desc": {"en": "tests of the program as a process", "es": "pruebas del programa como proceso", "de": "Tests des Programms als Prozess", "fr": "tests du programme en tant que processus", "it": "test del programma come processo", "ja": "プロセスとしてのテスト", "zh": "进程级测试", "pt": "testes do programa como processo"}},
         {
           "name": "systemd/",
           "desc": {

@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Rust-2021-DEA584.svg" alt="Rust">
   <img src="https://img.shields.io/badge/Safety-Interlock-gated-red.svg" alt="Safety">
-  <img src="https://img.shields.io/badge/Tests-289%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-298%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.2.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | バージョン | `0.2.1` |
 | 成熟度 | 機能する |
-| テスト | 289 (`cargo test`) |
+| テスト | 298 (`cargo test`) |
 | 技術 | Rust / hardware-in-the-loop I/O |
 | 対象 | HYDRA-UMC セルの Raspberry Pi CM5 |
 | 実機での確認 | シミュレーションのみ：エミュレーター、模擬部品、シミュレーターで試験済み。このバージョンについて実機での動作記録はありません |
@@ -51,7 +51,7 @@ GPL-3.0-or-later - see LICENSE
 | 領域 | 状態 | ここでの意味 |
 |---|---|---|
 | ソフトウェア | 🟡 | 主な目的では動作します。足りない点はこの README の正直さの確認に書かれています |
-| テスト | 🟢 | 自動テスト 289 件。変更のたびに実行されます |
+| テスト | 🟢 | 自動テスト 298 件。変更のたびに実行されます |
 | 実機 | 🟠 | シミュレーションのみ：エミュレーター、模擬部品、シミュレーターで試験済み。このバージョンについて実機での動作記録はありません |
 | 連携 | 🟠 | メッセージとルートは SDK の共通契約に照らして検証されていますが、実機と一緒に動かしたことはありません |
 | セキュリティ | 🟠 | 一部の保護（トークン、受け付ける内容の制限）はありますが、すべてがテストで網羅されているわけではなく、プロジェクト外のレビューもありません |
@@ -142,6 +142,7 @@ flowchart LR
 * 🚧 **衝突シャドウを強制できる（既定ではオフ）：** `--collision-shadow-enforce` を付けると、実機コマンドをルーティングする前に、`--collision-shadow-timeout-ms` の待ち時間内でツインに問い合わせます。接触が予測されればコマンドは拒否され（`409`）、時間内に応答がない場合も拒否されます（`503`）。確認なしでコマンドが送られることはありません。シミュレーションのコマンドは問い合わせません。実ロボットでは未検証です。
 * 🩺 **統一された `GET /health`（既定では閉じています）：** `serve --health-open`（または `HYDRA_UMC_HIL_BRIDGE_HEALTH_OPEN=1`）を指定すると、サービスは `GET /health` に `{"status": "ok", "service": ..., "version": ...}` で応答します。ファミリーのすべてのサービスで同じ本文です。スイッチがなければ、ルートは存在しないルートと同じく `404` を返します。ループバック以外の呼び出し元はサービスのベアラートークンが必要で、本文にはパス・設定・秘密情報は含まれません。
 * 🪪 **HYDRA-UMC-SERVER の ID（既定ではオフ）:** `serve --identity-key-file FILE`（または `HYDRA_UMC_HIL_BRIDGE_IDENTITY_KEY_FILE=FILE`）を指定すると、サービスは自身のトークンに加えて、サーバーがログイン時に発行する署名付きトークンを受け付けます。閲覧者は読み取りだけで変更はできず、資格情報のないリクエストはループバックでも拒否されます。スイッチがなければ何も変わりません。
+* 🛟 **ほかに依存しない停止：** ウォッチドッグは専用スレッドを持ち、本文を送らないクライアントはワーカーを占有せず、届かなかった停止は再送し、応答のない指令は監視を続け、`SIGTERM` ではプロセス終了前に関節を停止し、未知のオプションがあると起動しません。*(実装済み。実機では未検証)*
 
 **正直な現状確認 —— 今日実際に動くもの：** `route --mode real|simulation --joint 名前 --position 値 [--collision-risk] [--distance メートル] [--transport-latency-ms MS] [--transport-timeout-ms MS] [--transport-disconnected]` は実際のルーティング判断を行います——`simulation` モードは常に送信し、`real` モードは ツインのリスクレポートが無い場合、`--collision-risk` が指定された場合、距離が NaN の場合、または余裕が 5 cm 未満の場合にコマンドをブロックする実際の安全インターロック（`--clear-distance メートル` で安全なレポートを渡せます）の対象になります。`mirror --joint 名前 --position 値` はコマンドを無条件にミラーリングします。`serve` は、一度きりの CLI 呼び出しの代わりに、両方を実際の HTTP JSON 経由でも公開します。3つとも既定ではメモリ内の受信先（`RecordingSink`、実際のコントローラーや実際の HYDRA-UMC-TWIN インスタンスではない）へルーティングされ、上記のトランスポートフラグが渡された場合は実際に失敗しうる（タイムアウト/切断）`SimulatedTransport` へルーティングされます——まだ gRPC/WebSocket トランスポートは存在しません。実際に出荷済みの内容は [`CHANGELOG.md`](CHANGELOG.md) を、すべてのコマンド/エンドポイントは [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) を、まだ残っている作業は下記のロードマップを参照してください。
 
@@ -186,14 +187,14 @@ flowchart LR
 最近の安定版 Rust ツールチェーン（`cargo`）が必要です。Python 3 はプロジェクトのツールにだけ必要です。
 
 ```bash
-cargo test                                                    # 289 tests, no hardware
+cargo test                                                    # 298 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
 
 ## 🧪 テスト
 
-`cargo test` で Rust のテスト 289 件を実行します。テストは `src/` のモジュール内にあり、ハードウェアもネットワークも不要です。
+`cargo test` で Rust のテスト 298 件を実行します。テストは `src/` のモジュール内にあり、ハードウェアもネットワークも不要です。
 
 CI は `HYDRA_UMC_CI=1 python tools/ci_validate.py` を実行し、マニフェスト、文書、8 つの README、図を検査します。
 
@@ -204,7 +205,7 @@ Rust ツールチェーン（`cargo`/`rustc`、[rustup](https://rustup.rs) 経�
 
 ```bash
 # Linux / macOS
-./build.sh   # 、`cargo test`（289 件のテスト）、その後 `cargo build --release`
+./build.sh   # 、`cargo test`（298 件のテスト）、その後 `cargo build --release`
 ./run.sh     # target/release/hydra-umc-hil-bridge を実行し、名前 + バージョン + 役割を表示
 ```
 
@@ -221,7 +222,7 @@ run.bat
 
 ```bash
 ./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0
-# SENT: routed to real HYDRA-UMC controller
+# SENT: recorded only, no controller is connected (nothing moved)
 
 ./run.sh route --mode real --joint shoulder --position 0.5
 # BLOCKED: safety interlock refused to forward to real hardware (no twin risk report: a real command is not forwarded without one)
@@ -235,10 +236,10 @@ run.bat
 ./run.sh mirror --joint elbow --position -0.3
 # MIRRORED: joint 'elbow' = -0.300000 shadowed into the twin
 
-./run.sh route --mode real --joint shoulder --position 0.5 --transport-timeout-ms 100 --transport-latency-ms 500
+./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0 --transport-timeout-ms 100 --transport-latency-ms 500
 # TRANSPORT FAILURE: command was not confirmed delivered (transport timed out after 100ms)
 
-./run.sh route --mode real --joint shoulder --position 0.5 --transport-disconnected
+./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0 --transport-disconnected
 # TRANSPORT FAILURE: command was not confirmed delivered (transport is disconnected)
 ```
 
@@ -258,8 +259,9 @@ run.bat
 # [hil-bridge] POST /route, POST /mirror, GET /stats
 
 curl -X POST http://127.0.0.1:8113/route \
-    -d '{"mode":"real","joint":"shoulder","position":1.0,"risk":{"collision_imminent":true,"distance_m":0.02}}'
-# {"BlockedByInterlock":{"reason":"twin reports imminent collision at 0.020m"}}
+    -H 'Content-Type: application/json' \
+    -d '{"mode":"simulation","joint":"shoulder","position":1.0}'
+# "SentSimulation"
 ```
 
 完全な `POST /route`/`POST /mirror`/`GET /stats` リクエスト/レスポンス
@@ -302,6 +304,7 @@ HYDRA-UMC-HIL-BRIDGE/
 │   ├── access.rs audit.rs                       Bearer トークンと監査リング
 │   └── protocol.rs main.rs                      メッセージ形式、CLI、起動
 ├── docs/                                        コマンドラインのリファレンスとインターロック証明書
+├── tests/                                       プロセスとしてのテスト
 ├── systemd/                                     CM5 用のサービスユニット
 ├── tools/                                       ビルド・テスト実行、バージョン引き上げ、CI 検証、README と図の生成・検査
 ├── images/                                      README のバナーとスクリーンショット

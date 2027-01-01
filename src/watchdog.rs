@@ -20,6 +20,8 @@ use std::collections::HashMap;
 pub const DEFAULT_MAX_VALID_FOR_MS: u64 = 1000;
 /// How far in the future `issued_at_ms` may lie (clock difference between the producer and this bridge).
 pub const DEFAULT_FUTURE_SKEW_MS: u64 = 2000;
+/// A stop that could not be delivered is tried again after this long.
+pub const STOP_RETRY_MS: u64 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub struct Validity {
@@ -54,6 +56,9 @@ struct Lease {
     last_seq: Option<u64>,
     last_position: f64,
     stopped: bool,
+    /// A stop was tried and did not arrive: it is tried again until one does.
+    failed: bool,
+    retry_at_ms: u64,
 }
 
 /// A joint the watchdog stopped because its lease ran out.
@@ -133,7 +138,11 @@ impl Leases {
             last_seq: None,
             last_position: position,
             stopped: false,
+            failed: false,
+            retry_at_ms: 0,
         });
+        lease.failed = false;
+        lease.retry_at_ms = 0;
         lease.expires_at_ms = validity.issued_at_ms.saturating_add(validity.valid_for_ms);
         lease.last_position = position;
         lease.stopped = false;
@@ -142,11 +151,12 @@ impl Leases {
         }
     }
 
-    /// The joints whose lease has run out since the last call, each reported once. The caller stops them.
+    /// The joints whose lease has run out and that are not known to be stopped, each reported once. The caller stops them and says
+    /// what happened (`stop_confirmed`, `stop_failed`).
     pub fn due_stops(&mut self, now_ms: u64) -> Vec<Stop> {
         let mut stops = Vec::new();
         for (joint, lease) in self.by_joint.iter_mut() {
-            if !lease.stopped && lease.expires_at_ms <= now_ms {
+            if !lease.stopped && lease.expires_at_ms <= now_ms && lease.retry_at_ms <= now_ms {
                 lease.stopped = true;
                 stops.push(Stop {
                     joint: joint.clone(),
@@ -157,6 +167,51 @@ impl Leases {
         }
         stops.sort_by(|a, b| a.joint.cmp(&b.joint));
         stops
+    }
+
+    /// The stop of this joint arrived.
+    pub fn stop_confirmed(&mut self, joint: &str) {
+        if let Some(lease) = self.by_joint.get_mut(joint) {
+            lease.failed = false;
+        }
+    }
+
+    /// The stop did not arrive: the joint is due again after `STOP_RETRY_MS`, unless a newer command took it over meanwhile. True for
+    /// the first failure of this lease.
+    pub fn stop_failed(&mut self, stop: &Stop, now_ms: u64) -> bool {
+        match self.by_joint.get_mut(&stop.joint) {
+            Some(lease) if lease.stopped && lease.expires_at_ms == stop.expired_at_ms => {
+                let first = !lease.failed;
+                lease.stopped = false;
+                lease.failed = true;
+                lease.retry_at_ms = now_ms.saturating_add(STOP_RETRY_MS);
+                first
+            }
+            _ => false,
+        }
+    }
+
+    /// The joints whose stop was tried and has not arrived yet.
+    pub fn pending_stops(&self) -> Vec<String> {
+        let mut joints: Vec<String> = self
+            .by_joint
+            .iter()
+            .filter(|(_, l)| l.failed)
+            .map(|(joint, _)| joint.clone())
+            .collect();
+        joints.sort();
+        joints
+    }
+
+    /// Every joint not known to be stopped, whether or not its lease ran out: the bridge is going away.
+    pub fn stop_all(&mut self, now_ms: u64) -> Vec<Stop> {
+        for lease in self.by_joint.values_mut() {
+            if !lease.stopped {
+                lease.expires_at_ms = lease.expires_at_ms.min(now_ms);
+                lease.retry_at_ms = 0;
+            }
+        }
+        self.due_stops(now_ms)
     }
 }
 

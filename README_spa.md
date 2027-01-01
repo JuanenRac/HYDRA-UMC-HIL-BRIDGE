@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Rust-2021-DEA584.svg" alt="Rust">
   <img src="https://img.shields.io/badge/Safety-Interlock-gated-red.svg" alt="Safety">
-  <img src="https://img.shields.io/badge/Tests-289%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-298%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.2.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | Versión | `0.2.1` |
 | Madurez | Funcional |
-| Tests | 289 (`cargo test`) |
+| Tests | 298 (`cargo test`) |
 | Tecnología | Rust / hardware-in-the-loop I/O |
 | Destino | La Raspberry Pi CM5 de una celda HYDRA-UMC |
 | En hardware real | Solo simulado: probado con emuladores, dobles de prueba o simuladores; no consta ninguna ejecución en hardware real para esta versión |
@@ -51,7 +51,7 @@ Cada línea es una parte de este repositorio y la luz dice hasta dónde llega ho
 | Área | Estado | Qué significa aquí |
 |---|---|---|
 | Software | 🟡 | Funciona para su propósito principal; la comprobación de honestidad de este README lista lo que aún falta |
-| Pruebas | 🟢 | 289 pruebas automáticas, ejecutadas en cada cambio |
+| Pruebas | 🟢 | 298 pruebas automáticas, ejecutadas en cada cambio |
 | Hardware real | 🟠 | Solo simulado: probado con emuladores, dobles de prueba o simuladores; no consta ninguna ejecución en hardware real para esta versión |
 | Integración | 🟠 | Sus mensajes y rutas se comprueban contra los contratos compartidos del SDK; no ha funcionado junto con el equipo real |
 | Seguridad | 🟠 | Existen algunas protecciones (un token, límites a lo que acepta) pero no todas están cubiertas por pruebas; nadie ajeno al proyecto las ha revisado |
@@ -123,7 +123,7 @@ Capturadas en un banco de pruebas con datos de ejemplo inventados y sin ninguna 
 
 ## ✨ Funciones
 
-* 🔑 **Token Bearer opcional:** en loopback la API no necesita token; fuera de loopback `serve` se niega a arrancar sin uno (`--token-file` o `HYDRA_UMC_HIL_BRIDGE_TOKEN`). Con un token configurado, toda petición debe enviar `Authorization: Bearer <token>` (comparación en tiempo constante); solo `GET /stats`, la ruta de salud del manifiesto, queda abierta. *(implementado)*
+* 🔑 **Token Bearer opcional:** en loopback la API no necesita token; fuera de loopback `serve` se niega a arrancar sin uno (`--token-file` o `HYDRA_UMC_HIL_BRIDGE_TOKEN`). Con un token configurado, toda petición debe enviar `Authorization: Bearer <token>` (comparación en tiempo constante); solo `GET /stats` (contadores) queda abierta; la ruta de salud del manifiesto es `GET /health`, que la unidad del servicio abre. *(implementado)*
 * 🛡️ **Enclavamiento de Seguridad (v0):** el subcomando real `route` bloquea un comando destinado a hardware real siempre que un reporte de riesgo del gemelo indique una colisión inminente - ver "Comprobación de honestidad" abajo para lo que funciona hoy exactamente.
 * 🧯 **El interbloqueo falla en cerrado (v0):** en modo `real` un comando solo se reenvía con un informe de riesgo del gemelo que diga que el camino está libre: sin informe se bloquea (omitirlo equivalía a "sin colisión", suficiente para llegar al hardware), una distancia NaN lo bloquea, y también menos de 5 cm de holgura aunque el gemelo no levantara `collision_imminent` (`MIN_CLEARANCE_M`). `--clear-distance METROS` da un informe de camino libre a la CLI; los cuerpos de petición de más de 16 KB se rechazan con `413`. Un informe que el llamante envía en la misma petición sigue siendo palabra del llamante hasta que exista el transporte del gemelo. *(implementado)*
 * 🔏 **Los comandos reales los certifica el gemelo, y cada orden queda registrada:** en modo `real` el informe que decide un comando ya no es el que escribe quien llama. La petición lleva `certificate`, un informe de riesgo firmado con la clave Ed25519 de HYDRA-UMC-TWIN para exactamente esa articulación y posición; el bridge solo tiene la clave pública (`--twin-public-key-file`) y rechaza un certificado falsificado, de otro comando, de más de 2 s (`--certificate-max-age-ms`) o ya usado. Sin clave configurada el modo real bloquea todos los comandos; `--allow-unsigned-risk` (solo para el banco, anunciado en cada arranque) vuelve a creer el informe de quien llama. Cada orden real se registra (quien llama por `X-Hydra-Caller`, la dirección del par, si se presentó el token Bearer, el certificado y el resultado) antes de decidirse: con `--audit-log FICHERO` se añade a un fichero y, si el registro no puede escribirse, la orden se rechaza; `GET /audit` lista las últimas. Un vector de prueba fijo, comprobado con una implementación independiente de RFC 8032, se verifica en ambos repositorios. *(implementado, probado contra el binario real del gemelo; nunca contra hardware)*
@@ -139,6 +139,7 @@ Capturadas en un banco de pruebas con datos de ejemplo inventados y sin ninguna 
 * 🚧 **La sombra de colisión puede imponerse (apagada por defecto):** con `--collision-shadow-enforce` se pregunta al gemelo ANTES de encaminar una orden real, dentro del plazo de `--collision-shadow-timeout-ms`; un contacto previsto rechaza la orden (`409`), y también un gemelo que no responde a tiempo (`503`): una orden nunca sale sin comprobar. Las órdenes de simulación no se consultan. No probado con un robot real.
 * 🩺 **Un `GET /health` uniforme, cerrado por defecto:** `serve --health-open` (o `HYDRA_UMC_HIL_BRIDGE_HEALTH_OPEN=1`) hace que el servicio responda a `GET /health` con `{"status": "ok", "service": ..., "version": ...}`, el mismo cuerpo en todos los servicios de la familia; sin el interruptor la ruta responde `404` como una ruta que no existe. Quien no esté en loopback debe presentar el token bearer del servicio, y el cuerpo no contiene rutas, configuración ni secretos.
 * 🪪 **La identidad de HYDRA-UMC-SERVER, desactivada por defecto:** `serve --identity-key-file FICHERO` (o `HYDRA_UMC_HIL_BRIDGE_IDENTITY_KEY_FILE=FICHERO`) hace que el servicio acepte el token firmado que el servidor emite al iniciar sesión, junto a su propio token: un visor puede leer pero no cambiar, y una petición sin credencial se rechaza incluso en loopback. Sin el interruptor no cambia nada.
+* 🛟 **Paradas que no dependen de nadie más:** el vigilante tiene su propio hilo, un cliente que nunca envía su cuerpo no ocupa ningún hilo de trabajo, una parada que no llega se repite, una orden sin respuesta queda vigilada, `SIGTERM` para las articulaciones antes de terminar el proceso y una opción desconocida impide el arranque. *(implementado; nunca contra hardware)*
 
 **Comprobación de honestidad - qué funciona hoy de verdad:** `route --mode real|simulation --joint NOMBRE --position VALOR [--collision-risk] [--distance METROS] [--transport-latency-ms MS] [--transport-timeout-ms MS] [--transport-disconnected]` toma una decisión real de encaminamiento - el modo `simulation` siempre envía, el modo `real` está sujeto a un enclavamiento de seguridad real que bloquea el comando cuando no hay informe de riesgo del gemelo, cuando se indica `--collision-risk`, cuando la distancia es NaN o cuando hay menos de 5 cm de holgura (`--clear-distance METROS` aporta un informe despejado). `mirror --joint NOMBRE --position VALOR` refleja un comando incondicionalmente. `serve` expone ambos por HTTP JSON real en vez de invocaciones de CLI de un solo uso. Los tres encaminan por defecto hacia un receptor en memoria (`RecordingSink`, no un controlador real ni una instancia real de HYDRA-UMC-TWIN), o hacia un `SimulatedTransport` que puede fallar de verdad (timeout/desconexión) cuando se pasan los flags de transporte de arriba - todavía no hay transporte gRPC/WebSocket. Ver [`CHANGELOG.md`](CHANGELOG.md) para lo entregado exactamente, [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) para cada comando/endpoint, y la Hoja de Ruta abajo para lo que sigue por delante.
 
@@ -183,14 +184,14 @@ Tres interruptores más, todos desactivados por defecto. `--safety-zones-url` (c
 Requiere una cadena de herramientas estable reciente de Rust (`cargo`); Python 3 solo hace falta para las herramientas del proyecto.
 
 ```bash
-cargo test                                                    # 289 tests, no hardware
+cargo test                                                    # 298 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
 
 ## 🧪 Pruebas
 
-289 pruebas de Rust se ejecutan con `cargo test`; están dentro de los módulos de `src/`. No necesitan hardware ni red.
+298 pruebas de Rust se ejecutan con `cargo test`; están dentro de los módulos de `src/`. No necesitan hardware ni red.
 
 El CI ejecuta `HYDRA_UMC_CI=1 python tools/ci_validate.py`, que comprueba el manifiesto, los documentos, los ocho README y las imágenes.
 
@@ -200,7 +201,7 @@ Requiere el toolchain de Rust (`cargo`/`rustc`, instalar vía [rustup](https://r
 
 ```bash
 # Linux / macOS
-./build.sh   # `cargo test` (289 tests), luego `cargo build --release`
+./build.sh   # `cargo test` (298 tests), luego `cargo build --release`
 ./run.sh     # ejecuta target/release/hydra-umc-hil-bridge, imprime nombre + version + rol
 ```
 
@@ -216,7 +217,7 @@ Los subcomandos reales `route` y `mirror`:
 
 ```bash
 ./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0
-# SENT: routed to real HYDRA-UMC controller
+# SENT: recorded only, no controller is connected (nothing moved)
 
 ./run.sh route --mode real --joint shoulder --position 0.5
 # BLOCKED: safety interlock refused to forward to real hardware (no twin risk report: a real command is not forwarded without one)
@@ -230,10 +231,10 @@ Los subcomandos reales `route` y `mirror`:
 ./run.sh mirror --joint elbow --position -0.3
 # MIRRORED: joint 'elbow' = -0.300000 shadowed into the twin
 
-./run.sh route --mode real --joint shoulder --position 0.5 --transport-timeout-ms 100 --transport-latency-ms 500
+./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0 --transport-timeout-ms 100 --transport-latency-ms 500
 # TRANSPORT FAILURE: command was not confirmed delivered (transport timed out after 100ms)
 
-./run.sh route --mode real --joint shoulder --position 0.5 --transport-disconnected
+./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0 --transport-disconnected
 # TRANSPORT FAILURE: command was not confirmed delivered (transport is disconnected)
 ```
 
@@ -247,8 +248,9 @@ La misma lógica de encaminamiento/reflejo también es accesible por HTTP JSON r
 # [hil-bridge] POST /route, POST /mirror, GET /stats
 
 curl -X POST http://127.0.0.1:8113/route \
-    -d '{"mode":"real","joint":"shoulder","position":1.0,"risk":{"collision_imminent":true,"distance_m":0.02}}'
-# {"BlockedByInterlock":{"reason":"twin reports imminent collision at 0.020m"}}
+    -H 'Content-Type: application/json' \
+    -d '{"mode":"simulation","joint":"shoulder","position":1.0}'
+# "SentSimulation"
 ```
 
 Ver [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) para el contrato completo de petición/respuesta de `POST /route`/`POST /mirror`/`GET /stats` - es el mismo binario que ejecuta la unidad `systemd/hydra-umc-hil-bridge.service` en una CM5 desplegada.
@@ -284,6 +286,7 @@ HYDRA-UMC-HIL-BRIDGE/
 │   ├── access.rs audit.rs                       token Bearer y el anillo de auditoría
 │   └── protocol.rs main.rs                      formas de mensaje, CLI y arranque
 ├── docs/                                        la referencia de la línea de órdenes y el certificado de enclavamiento
+├── tests/                                       pruebas del programa como proceso
 ├── systemd/                                     unidad de servicio para la CM5
 ├── tools/                                       ejecutor de compilación y pruebas, subida de versión, validador de CI, generadores y comprobaciones de README e imágenes
 ├── images/                                      Banner y capturas del README

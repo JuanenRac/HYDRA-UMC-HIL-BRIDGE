@@ -170,7 +170,6 @@ fn post_json_status(
     path: &str,
     body: &str,
 ) -> Result<u16, TransportError> {
-    let timeout_ms = timeout.as_millis() as u64;
     let socket = addr
         .to_socket_addrs()
         .map_err(|_| TransportError::Disconnected)?
@@ -184,11 +183,10 @@ fn post_json_status(
         "POST {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
+    // from here on part of the request may be on the other side
     stream
         .write_all(request.as_bytes())
-        .map_err(|_| TransportError::Timeout {
-            after_ms: timeout_ms,
-        })?;
+        .map_err(|_| TransportError::Unconfirmed)?;
     let mut head = Vec::new();
     let mut chunk = [0u8; 256];
     // only the status line is needed
@@ -196,11 +194,7 @@ fn post_json_status(
         match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => head.extend_from_slice(&chunk[..n]),
-            Err(_) => {
-                return Err(TransportError::Timeout {
-                    after_ms: timeout_ms,
-                })
-            }
+            Err(_) => return Err(TransportError::Unconfirmed),
         }
     }
     let line = String::from_utf8_lossy(&head);
@@ -210,7 +204,7 @@ fn post_json_status(
         .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse().ok())
-        .ok_or(TransportError::Disconnected)
+        .ok_or(TransportError::Unconfirmed)
 }
 
 impl TwinStateSink for HttpTwinSink {
@@ -430,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn a_twin_that_never_answers_is_a_timeout() {
+    fn a_twin_that_never_answers_leaves_the_report_unconfirmed() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         let sink = HttpTwinSink {
@@ -439,10 +433,7 @@ mod tests {
             timeout: Duration::from_millis(150),
         };
         // the listener accepts at the OS level (backlog) but nobody reads or answers
-        assert_eq!(
-            sink.report(&report(1)),
-            Err(TransportError::Timeout { after_ms: 150 })
-        );
+        assert_eq!(sink.report(&report(1)), Err(TransportError::Unconfirmed));
         drop(listener);
     }
 

@@ -34,10 +34,13 @@ mod limits;
 mod loader_tests;
 mod metrics;
 mod protocol;
+#[cfg(test)]
+mod resilience_tests;
 mod safety_zones;
 mod server;
 mod server_identity;
 mod session_record;
+mod shutdown;
 mod twin_link;
 mod twin_pass;
 mod watchdog;
@@ -65,6 +68,90 @@ fn find_flag(args: &[String], flag: &str) -> Option<String> {
 
 fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
+}
+
+/// Refuses what the command does not know: a switch written wrong would start without the protection it names.
+fn check_options(args: &[String], valued: &[&str], switches: &[&str]) -> Result<(), String> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let name = arg.as_str();
+        if seen.contains(&name) {
+            return Err(format!("{name} is given twice"));
+        }
+        if valued.contains(&name) {
+            if !rest.next().is_some_and(|value| !value.starts_with("--")) {
+                return Err(format!("{name} needs a value"));
+            }
+        } else if !switches.contains(&name) {
+            return Err(format!("unknown option {name:?}"));
+        }
+        seen.push(name);
+    }
+    Ok(())
+}
+
+/// The options of each command: those with a value and the switches.
+fn options_of(command: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
+    match command {
+        "route" => Some((
+            &[
+                "--mode",
+                "--joint",
+                "--position",
+                "--distance",
+                "--clear-distance",
+                "--transport-latency-ms",
+                "--transport-timeout-ms",
+            ],
+            &["--collision-risk", "--transport-disconnected"],
+        )),
+        "mirror" => Some((&["--joint", "--position"], &[])),
+        "compare-dynamics" => Some((
+            &["--simulator", "--urdf", "--recording", "--max-deviation"],
+            &[],
+        )),
+        "serve" => Some((
+            &[
+                "--addr",
+                "--port",
+                "--audit-log",
+                "--certificate-max-age-ms",
+                "--collision-shadow-timeout-ms",
+                "--identity-key-file",
+                "--max-valid-for-ms",
+                "--record-session",
+                "--record-url",
+                "--replay-max-points",
+                "--safety-zones-url",
+                "--token-file",
+                "--twin-pass-early-ms",
+                "--twin-pass-file",
+                "--twin-public-key-file",
+                "--twin-robot-id",
+                "--twin-state-token-file",
+                "--twin-timeout-ms",
+                "--twin-url",
+                "--urdf",
+                "--workers",
+            ],
+            &[
+                "--allow-anonymous-real",
+                "--allow-undated-commands",
+                "--allow-unsigned-risk",
+                "--collision-shadow",
+                "--collision-shadow-enforce",
+                "--fault-injection",
+                "--health-open",
+                "--replay",
+                "--require-twin-pass",
+                "--sim-robot",
+                "--twin-pass-ordered",
+                "--twin-pass-unordered",
+            ],
+        )),
+        _ => None,
+    }
 }
 
 fn parse_command(args: &[String]) -> Result<JointCommand, String> {
@@ -143,14 +230,24 @@ fn run_route(args: &[String]) -> ExitCode {
     let mut simulated_real = if has_flag(args, "--transport-disconnected") {
         SimulatedTransport::disconnected()
     } else {
-        SimulatedTransport::healthy().with_timeout(
-            find_flag(args, "--transport-latency-ms")
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0),
-            find_flag(args, "--transport-timeout-ms")
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(u64::MAX),
-        )
+        let mut times = [0, u64::MAX];
+        for (slot, flag) in times
+            .iter_mut()
+            .zip(["--transport-latency-ms", "--transport-timeout-ms"])
+        {
+            if let Some(text) = find_flag(args, flag) {
+                match text.parse() {
+                    Ok(value) => *slot = value,
+                    Err(_) => {
+                        eprintln!(
+                            "route: {flag} must be a whole number of milliseconds, got '{text}'"
+                        );
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+        }
+        SimulatedTransport::healthy().with_timeout(times[0], times[1])
     };
     let use_simulated_transport = has_flag(args, "--transport-disconnected")
         || has_flag(args, "--transport-latency-ms")
@@ -166,7 +263,7 @@ fn run_route(args: &[String]) -> ExitCode {
 
     match outcome {
         RouteOutcome::SentReal => {
-            println!("SENT: routed to real HYDRA-UMC controller");
+            println!("SENT: recorded only, no controller is connected (nothing moved)");
             ExitCode::SUCCESS
         }
         RouteOutcome::SentSimulation => {
@@ -743,6 +840,8 @@ fn run_serve(args: &[String]) -> ExitCode {
         eprintln!("[hil-bridge] --sim-robot: the commands are delivered to the simulated robot of the twin (a model, no robot behind it); the interlock, the limits and the watchdog work as they do with a robot");
     }
 
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    shutdown::on_terminate(stop.clone());
     match server::bind(&bind_addr) {
         Ok(bound) => {
             eprintln!(
@@ -810,9 +909,14 @@ fn run_serve(args: &[String]) -> ExitCode {
                 Some(path) => eprintln!("[hil-bridge] every real order is recorded in {} before it is decided; if the record cannot be written the order is refused", path.display()),
                 None => eprintln!("[hil-bridge] no --audit-log: the last real orders are kept in memory only (GET /audit)"),
             }
+            if sim_robot.is_none() {
+                eprintln!("[hil-bridge] no controller: a real order that passes every check is only recorded, nothing moves, and the twin is not told a position (--sim-robot delivers them to the simulated robot)");
+            }
             server::run_with_config(
                 bound,
                 server::ServerConfig {
+                    stop,
+                    twin_only_moved: true,
                     fault_injection,
                     token,
                     identity_key,
@@ -941,6 +1045,20 @@ fn run_compare_dynamics(args: &[String]) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
 
+    if let Some(command) = args.first() {
+        if let Some((valued, switches)) = options_of(command) {
+            if let Err(problem) = check_options(&args[1..], valued, switches) {
+                eprintln!("{command}: {problem}");
+                return ExitCode::from(2);
+            }
+        } else if !matches!(
+            command.as_str(),
+            "--version" | "-V" | "--help" | "-h" | "version" | "help"
+        ) {
+            eprintln!("unknown command {command:?} (route, mirror, serve, compare-dynamics)");
+            return ExitCode::from(2);
+        }
+    }
     match args.first().map(|s| s.as_str()) {
         Some("route") => run_route(&args[1..]),
         Some("mirror") => run_mirror(&args[1..]),
