@@ -171,6 +171,58 @@ fn clients_that_never_send_their_body_leave_the_watchdog_and_the_service_running
     drop(stalled);
 }
 
+/// A twin that takes an order at once and never answers a stop, each connection on its own; it keeps when each stop arrived.
+fn twin_silent_on_stops() -> (String, Arc<Mutex<Vec<Instant>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let arrived = Arc::new(Mutex::new(Vec::new()));
+    let log = arrived.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let log = log.clone();
+            std::thread::spawn(move || {
+                let mut raw = Vec::new();
+                let mut chunk = [0u8; 512];
+                loop {
+                    let Ok(n) = stream.read(&mut chunk) else {
+                        return;
+                    };
+                    raw.extend_from_slice(&chunk[..n]);
+                    if n == 0 || raw.ends_with(b"}") {
+                        break;
+                    }
+                }
+                if String::from_utf8_lossy(&raw).contains("\"stop\"") {
+                    log.lock().unwrap().push(Instant::now());
+                    std::thread::sleep(Duration::from_secs(2));
+                } else {
+                    let _ = stream.write_all(b"HTTP/1.1 200 X\r\nContent-Length: 0\r\n\r\n");
+                }
+            });
+        }
+    });
+    (addr, arrived)
+}
+
+#[test]
+fn the_stop_of_one_joint_does_not_wait_for_the_answer_about_another() {
+    let (addr, arrived) = twin_silent_on_stops();
+    let port = start(config(Some(addr)));
+    let first = order(600);
+    for joint in ["j1", "j2", "j3"] {
+        let body = first.replace("\"j1\"", &format!("\"{joint}\""));
+        assert_eq!(ask(port, "POST", "/route", &body).0, 200);
+    }
+    assert!(wait_for(|| arrived.lock().unwrap().len() >= 3));
+    let arrived = arrived.lock().unwrap();
+    let spread = arrived[2].duration_since(arrived[0]);
+    assert!(
+        spread < Duration::from_millis(350),
+        "the stops went one after another: {spread:?}"
+    );
+}
+
 #[test]
 fn a_stop_that_did_not_arrive_is_sent_again() {
     let (addr, seen) = fake_twin(|nth, body| {
