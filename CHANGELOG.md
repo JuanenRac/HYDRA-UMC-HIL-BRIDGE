@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- The signed context of a twin verdict (model, physics, zones and collision settings) is checked; `--twin-require-context` (off by default) refuses a verdict without it or without a collision check.
 - The watchdog has its own thread and a stalled request body holds no worker, so slow clients cannot silence either.
 - A stop that does not arrive is sent again; stops never wait behind an order; `/stats` lists the pending ones.
 - An order that got no answer is watched and stopped; `SIGTERM` stops the joints before the process ends.

@@ -42,6 +42,7 @@ blocked order.
 | `--require-twin-pass` | `HYDRA_UMC_HIL_BRIDGE_REQUIRE_TWIN_PASS=1` | Turns the verdict on at start and **locks it**: it cannot be turned off while the bridge runs. Needs the key and the robot. |
 | `--twin-robot-id NAME` | `HYDRA_UMC_HIL_BRIDGE_TWIN_ROBOT_ID` | The robot a verdict must be for. |
 | `--twin-pass-file FILE` | | Where the value is kept (`{"require_twin_pass": true}`), read at start and written by a change from HYDRA-UMC-SERVER. |
+| `--twin-require-context` | `HYDRA_UMC_HIL_BRIDGE_TWIN_REQUIRE_CONTEXT=1` | The verdict must carry its signed context (digests of the robot model, the physics, zones and collision settings) and have looked for collisions. Off by default. A context that is there is always checked against its signature. |
 | `--twin-pass-unordered` | `HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_UNORDERED=1` | Accepts the points in any order and at any pace. Without it every joint of a sample must be sent before any joint of the next sample. |
 | `--twin-pass-early-ms N` | `HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_EARLY_MS=N` | A sample is not started before the time between it and the previous one has passed, less this slack (default 50 ms, never more than half of that time). `off`: only the order is checked. |
 

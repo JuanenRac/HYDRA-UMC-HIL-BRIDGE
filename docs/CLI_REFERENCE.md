@@ -262,6 +262,7 @@ command, too old, from the future or already used, answers `200` with `{"Blocked
 | `--require-twin-pass` | `HYDRA_UMC_HIL_BRIDGE_REQUIRE_TWIN_PASS=1` | Also require the pass verdict of the twin for the trajectory of a real command, and lock the switch on (see `docs/TWIN_PASS.md`). Off by default. |
 | `--twin-robot-id NAME` | `HYDRA_UMC_HIL_BRIDGE_TWIN_ROBOT_ID` | The robot a verdict must be for. |
 | `--twin-pass-file FILE` | | Where the value of `require_twin_pass` is kept (`{"require_twin_pass": true}`). |
+| `--twin-require-context` | `HYDRA_UMC_HIL_BRIDGE_TWIN_REQUIRE_CONTEXT=1` | Require the signed context of the verdict of the twin, with the collision check done. Off by default. |
 | `--twin-pass-unordered` | `HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_UNORDERED=1` | Accept the points of a passed trajectory in any order and at any pace. By default every joint of a sample goes before the next sample, at the pace of the trajectory. |
 | `--twin-pass-early-ms N` | `HYDRA_UMC_HIL_BRIDGE_TWIN_PASS_EARLY_MS=N` | How much earlier than planned a sample may start (default 50, never more than half of the planned time). `off`: only the order is checked. |
 | `--audit-log FILE` | `HYDRA_UMC_HIL_BRIDGE_AUDIT_LOG` | Append every real order (`order` before it is decided, `outcome` after) as a JSON line; an order whose record cannot be written is refused with `503`. |

@@ -233,6 +233,8 @@ pub struct TwinPassConfig {
     pub ordered: bool,
     /// `--twin-pass-early-ms`: the slack of the pace of the trajectory (None, with `off`: only the order is checked).
     pub early_ms: Option<u64>,
+    /// `--twin-require-context`: a verdict must carry its signed context and have looked for collisions. Off by default.
+    pub require_context: bool,
 }
 
 impl Default for TwinPassConfig {
@@ -244,6 +246,7 @@ impl Default for TwinPassConfig {
             robot_id: String::new(),
             ordered: true,
             early_ms: Some(crate::twin_pass::DEFAULT_EARLY_MS),
+            require_context: false,
         }
     }
 }
@@ -1041,6 +1044,7 @@ fn handle_request(mut request: tiny_http::Request, shared: &Shared) {
                             twin_pass_robot_id: &config.twin_pass.robot_id,
                             twin_pass_ordered: config.twin_pass.ordered,
                             twin_pass_early_ms: config.twin_pass.early_ms,
+                            twin_pass_require_context: config.twin_pass.require_context,
                             require_identity_for_real: config.require_identity_for_real,
                         },
                         &info,
@@ -1136,7 +1140,10 @@ fn handle_twin_pass_register(raw: &str, shared: &Shared, info: &RequestInfo) -> 
         &config.interlock.trusted_keys,
         &config.twin_pass.robot_id,
         now,
-    ) {
+    )
+    .and_then(|()| {
+        crate::twin_pass::require_context(config.twin_pass.require_context, &proof.verdict)
+    }) {
         shared.lock().stats.twin_pass_refused += 1;
         return Reply::json(422, json!({"registered": false, "error": reason}));
     }
@@ -1346,6 +1353,7 @@ struct RouteContext<'a> {
     twin_pass_ordered: bool,
     /// `--twin-pass-early-ms`.
     twin_pass_early_ms: Option<u64>,
+    twin_pass_require_context: bool,
     /// A real order needs an authenticated request (see `ServerConfig::require_identity_for_real`).
     require_identity_for_real: bool,
 }
@@ -1529,6 +1537,14 @@ fn handle_route(raw: &str, state: &mut State, context: &RouteContext, info: &Req
                             twin_pass_ledger,
                         ),
                     };
+                    let checked = checked.and_then(|matched| match proof {
+                        Some(p) => crate::twin_pass::require_context(
+                            context.twin_pass_require_context,
+                            &p.verdict,
+                        )
+                        .map(|()| matched),
+                        None => Ok(matched),
+                    });
                     Some(checked.and_then(|matched| {
                         if let (true, Some(p)) = (context.twin_pass_ordered, proof) {
                             twin_pass_ledger.in_order(
@@ -4334,6 +4350,8 @@ Content-Length: 500
             nonce: "0123456789abcdef0123456789abcdef".to_string(),
             key_id: hex(&twin_key().verifying_key().to_bytes()[..8]),
             signature: String::new(),
+            context: None,
+            context_signature: None,
         };
         v.signature = hex(&twin_key()
             .sign(crate::twin_pass::signed_text(&v, &sha).as_bytes())
