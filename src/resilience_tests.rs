@@ -151,16 +151,18 @@ fn wait_for(what: impl Fn() -> bool) -> bool {
 }
 
 #[test]
-fn eight_clients_that_never_send_their_body_leave_the_watchdog_and_the_service_running() {
+fn clients_that_never_send_their_body_leave_the_watchdog_and_the_service_running() {
     let (addr, seen) = fake_twin(|_, _| Some(200));
     let port = start(config(Some(addr)));
-    assert_eq!(ask(port, "POST", "/route", &order(400)).0, 200);
-    let stalled: Vec<TcpStream> = (0..8)
+    assert_eq!(ask(port, "POST", "/route", &order(800)).0, 200);
+    // one after another: the HTTP library gives each connection its own thread only when it arrives alone
+    let stalled: Vec<TcpStream> = (0..12)
         .map(|_| {
             let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
             stream
                 .write_all(b"POST /route HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2000\r\n\r\n")
                 .unwrap();
+            std::thread::sleep(Duration::from_millis(20));
             stream
         })
         .collect();
