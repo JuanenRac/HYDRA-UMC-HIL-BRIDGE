@@ -424,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn a_twin_that_never_answers_is_a_timeout() {
+    fn a_twin_that_never_answers_leaves_the_report_unconfirmed() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         let sink = HttpTwinSink {
@@ -433,10 +433,7 @@ mod tests {
             timeout: Duration::from_millis(150),
         };
         // the listener accepts at the OS level (backlog) but nobody reads or answers
-        assert_eq!(
-            sink.report(&report(1)),
-            Err(TransportError::Timeout { after_ms: 150 })
-        );
+        assert_eq!(sink.report(&report(1)), Err(TransportError::Unconfirmed));
         drop(listener);
     }
 
