@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Rust-2021-DEA584.svg" alt="Rust">
   <img src="https://img.shields.io/badge/Safety-Interlock-gated-red.svg" alt="Safety">
-  <img src="https://img.shields.io/badge/Tests-289%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-296%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.2.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | Versione | `0.2.1` |
 | Maturità | Funzionale |
-| Test | 289 (`cargo test`) |
+| Test | 296 (`cargo test`) |
 | Tecnologia | Rust / hardware-in-the-loop I/O |
 | Destinazione | Il Raspberry Pi CM5 di una cella HYDRA-UMC |
 | Su hardware reale | Solo simulato: provato con emulatori, test double o simulatori; per questa versione non risulta alcuna esecuzione su hardware reale |
@@ -51,7 +51,7 @@ Ogni riga è una parte di questo repository e il semaforo dice a che punto è og
 | Area | Stato | Cosa significa qui |
 |---|---|---|
 | Software | 🟡 | Funziona per il suo scopo principale; la verifica di onestà di questo README elenca ciò che manca ancora |
-| Test | 🟢 | 289 test automatici, eseguiti a ogni modifica |
+| Test | 🟢 | 296 test automatici, eseguiti a ogni modifica |
 | Hardware reale | 🟠 | Solo simulato: provato con emulatori, test double o simulatori; per questa versione non risulta alcuna esecuzione su hardware reale |
 | Integrazione | 🟠 | I suoi messaggi e le sue rotte sono verificati rispetto ai contratti condivisi dell'SDK; non ha ancora funzionato insieme all'apparecchiatura reale |
 | Sicurezza | 🟠 | Esistono alcune protezioni (un token, limiti su ciò che accetta) ma non sono tutte coperte da test; nessuno al di fuori del progetto le ha riviste |
@@ -123,7 +123,7 @@ Catturate su un banco di prova con dati di esempio inventati e senza alcuna inst
 
 ## ✨ Funzionalità
 
-* 🔑 **Token Bearer opzionale:** su loopback l'API non richiede token; fuori dal loopback `serve` rifiuta di avviarsi senza (`--token-file` o `HYDRA_UMC_HIL_BRIDGE_TOKEN`). Con un token impostato, ogni richiesta deve inviare `Authorization: Bearer <token>` (confronto a tempo costante); solo `GET /stats`, il percorso di salute del manifesto, resta aperto. *(implementato)*
+* 🔑 **Token Bearer opzionale:** su loopback l'API non richiede token; fuori dal loopback `serve` rifiuta di avviarsi senza (`--token-file` o `HYDRA_UMC_HIL_BRIDGE_TOKEN`). Con un token impostato, ogni richiesta deve inviare `Authorization: Bearer <token>` (confronto a tempo costante); solo `GET /stats` (contatori) resta aperto; il percorso di salute del manifesto è `GET /health`, che l'unità del servizio apre. *(implementato)*
 * 🛡️ **Interblocco di sicurezza (v0):** il vero sottocomando `route` blocca un comando diretto all'hardware reale ogni volta che un report di rischio del twin segnala una collisione imminente - vedi "Verifica di onestà" sotto per cosa funziona esattamente oggi.
 * 🧯 **L'interblocco fallisce in chiuso (v0):** in modalità `real` un comando viene inoltrato solo con un rapporto di rischio del gemello che dice che il percorso è libero: senza rapporto è bloccato (ometterlo equivaleva a "nessuna collisione", sufficiente per raggiungere l'hardware), una distanza NaN lo blocca, così come meno di 5 cm di spazio libero anche se il gemello non ha alzato `collision_imminent` (`MIN_CLEARANCE_M`). `--clear-distance METRI` fornisce alla CLI un rapporto di via libera; i corpi di richiesta oltre 16 KB sono rifiutati con `413`. Un rapporto che il chiamante invia nella stessa richiesta resta parola del chiamante finché non esiste il trasporto del gemello. *(implementato)*
 * 🔏 **I comandi reali sono certificati dal gemello, e ogni ordine viene registrato:** in modalità `real` il rapporto che condiziona un comando non è più quello scritto da chi chiama. La richiesta porta `certificate`, un rapporto di rischio firmato con la chiave Ed25519 di HYDRA-UMC-TWIN per esattamente quell'articolazione e quella posizione; il bridge possiede solo la chiave pubblica (`--twin-public-key-file`) e rifiuta un certificato contraffatto, di un altro comando, più vecchio di 2 s (`--certificate-max-age-ms`) o già usato. Senza chiave configurata la modalità reale blocca ogni comando; `--allow-unsigned-risk` (solo banco di prova, annunciato a ogni avvio) torna a credere al rapporto di chi chiama. Ogni ordine reale viene registrato (chi chiama da `X-Hydra-Caller`, l'indirizzo del peer, se è stato presentato il token Bearer, il certificato e l'esito) prima di essere deciso: con `--audit-log FILE` viene aggiunto a un file e, se la registrazione non può essere scritta, l'ordine viene rifiutato; `GET /audit` elenca gli ultimi. Un vettore di prova fisso, verificato con un'implementazione indipendente della RFC 8032, è controllato da entrambi i repository. *(implementato, provato contro il vero binario del gemello; mai contro hardware)*
@@ -139,6 +139,7 @@ Catturate su un banco di prova con dati di esempio inventati e senza alcuna inst
 * 🚧 **L'ombra di collisione può essere imposta (spenta per impostazione predefinita):** con `--collision-shadow-enforce` il gemello viene interrogato PRIMA di instradare un comando reale, entro il tempo di `--collision-shadow-timeout-ms`; un contatto previsto rifiuta il comando (`409`), così come un gemello che non risponde in tempo (`503`): un comando non parte mai senza verifica. I comandi di simulazione non vengono interrogati. Non provato con un robot reale.
 * 🩺 **Un `GET /health` uniforme, chiuso per impostazione predefinita:** `serve --health-open` (o `HYDRA_UMC_HIL_BRIDGE_HEALTH_OPEN=1`) fa rispondere il servizio a `GET /health` con `{"status": "ok", "service": ..., "version": ...}`, lo stesso corpo in ogni servizio della famiglia; senza l'interruttore la route risponde `404` come una route inesistente. Chi non è in loopback deve presentare il token bearer del servizio, e il corpo non contiene percorsi, configurazione né segreti.
 * 🪪 **L'identità di HYDRA-UMC-SERVER, disattivata per impostazione predefinita:** `serve --identity-key-file FILE` (o `HYDRA_UMC_HIL_BRIDGE_IDENTITY_KEY_FILE=FILE`) fa accettare al servizio il token firmato che il server emette al login, oltre al proprio token: un visualizzatore può leggere ma non modificare, e una richiesta senza credenziali viene rifiutata anche in loopback. Senza l'interruttore non cambia nulla.
+* 🛟 **Arresti che non dipendono da nessun altro:** il watchdog ha un proprio thread, un client che non invia mai il corpo non occupa alcun thread di lavoro, un arresto che non arriva viene ripetuto, un ordine senza risposta resta sorvegliato, `SIGTERM` ferma le articolazioni prima della fine del processo e un'opzione sconosciuta impedisce l'avvio. *(implementato; mai su hardware)*
 
 **Verifica di onestà - cosa funziona davvero oggi:** `route --mode real|simulation --joint NOME --position VALORE [--collision-risk] [--distance METRI] [--transport-latency-ms MS] [--transport-timeout-ms MS] [--transport-disconnected]` prende una vera decisione di instradamento - la modalità `simulation` invia sempre, la modalità `real` è soggetta a un vero interblocco di sicurezza che blocca il comando quando manca il rapporto di rischio del gemello, quando viene indicato `--collision-risk`, quando la distanza è NaN o quando restano meno di 5 cm di margine (`--clear-distance METRI` fornisce un rapporto libero). `mirror --joint NOME --position VALORE` riflette un comando incondizionatamente. `serve` espone entrambi tramite vero HTTP JSON invece di invocazioni CLI singole. Tutti e tre instradano per default verso un ricevitore in memoria (`RecordingSink`, non un vero controller né una vera istanza HYDRA-UMC-TWIN), oppure verso un `SimulatedTransport` che può fallire davvero (timeout/disconnessione) quando vengono passati i flag di trasporto sopra - non esiste ancora trasporto gRPC/WebSocket. Vedi [`CHANGELOG.md`](CHANGELOG.md) per ciò che è stato consegnato esattamente, [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) per ogni comando/endpoint, e la Roadmap sotto per ciò che resta da fare.
 
@@ -183,14 +184,14 @@ Tre interruttori in più, tutti disattivati per impostazione predefinita. `--saf
 Richiede una toolchain Rust stabile recente (`cargo`); Python 3 serve solo per gli strumenti del progetto.
 
 ```bash
-cargo test                                                    # 289 tests, no hardware
+cargo test                                                    # 296 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
 
 ## 🧪 Test
 
-289 test Rust si eseguono con `cargo test`; stanno dentro i moduli di `src/`. Non richiedono hardware né rete.
+296 test Rust si eseguono con `cargo test`; stanno dentro i moduli di `src/`. Non richiedono hardware né rete.
 
 La CI esegue `HYDRA_UMC_CI=1 python tools/ci_validate.py`, che controlla il manifesto, i documenti, gli otto README e le immagini.
 
@@ -200,7 +201,7 @@ Richiede il toolchain Rust (`cargo`/`rustc`, installabile via [rustup](https://r
 
 ```bash
 # Linux / macOS
-./build.sh   # `cargo test` (289 test), poi `cargo build --release`
+./build.sh   # `cargo test` (296 test), poi `cargo build --release`
 ./run.sh     # esegue target/release/hydra-umc-hil-bridge, stampa nome + version + ruolo
 ```
 
@@ -216,7 +217,7 @@ I veri sottocomandi `route` e `mirror`:
 
 ```bash
 ./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0
-# SENT: routed to real HYDRA-UMC controller
+# SENT: recorded only, no controller is connected (nothing moved)
 
 ./run.sh route --mode real --joint shoulder --position 0.5
 # BLOCKED: safety interlock refused to forward to real hardware (no twin risk report: a real command is not forwarded without one)
@@ -230,10 +231,10 @@ I veri sottocomandi `route` e `mirror`:
 ./run.sh mirror --joint elbow --position -0.3
 # MIRRORED: joint 'elbow' = -0.300000 shadowed into the twin
 
-./run.sh route --mode real --joint shoulder --position 0.5 --transport-timeout-ms 100 --transport-latency-ms 500
+./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0 --transport-timeout-ms 100 --transport-latency-ms 500
 # TRANSPORT FAILURE: command was not confirmed delivered (transport timed out after 100ms)
 
-./run.sh route --mode real --joint shoulder --position 0.5 --transport-disconnected
+./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0 --transport-disconnected
 # TRANSPORT FAILURE: command was not confirmed delivered (transport is disconnected)
 ```
 
@@ -247,8 +248,9 @@ La stessa logica di instradamento/mirroring è raggiungibile anche via vero HTTP
 # [hil-bridge] POST /route, POST /mirror, GET /stats
 
 curl -X POST http://127.0.0.1:8113/route \
-    -d '{"mode":"real","joint":"shoulder","position":1.0,"risk":{"collision_imminent":true,"distance_m":0.02}}'
-# {"BlockedByInterlock":{"reason":"twin reports imminent collision at 0.020m"}}
+    -H 'Content-Type: application/json' \
+    -d '{"mode":"simulation","joint":"shoulder","position":1.0}'
+# "SentSimulation"
 ```
 
 Vedi [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) per il contratto completo di richiesta/risposta di `POST /route`/`POST /mirror`/`GET /stats` - è lo stesso binario eseguito dall'unità `systemd/hydra-umc-hil-bridge.service` su una CM5 distribuita.

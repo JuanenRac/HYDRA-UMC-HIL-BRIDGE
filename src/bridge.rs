@@ -33,6 +33,8 @@ pub enum TransportError {
     Disconnected,
     /// The other end answered and refused (an HTTP status that is not a success).
     Rejected { status: u16 },
+    /// The order left this machine and no answer came back: it may have arrived.
+    Unconfirmed,
 }
 
 impl fmt::Display for TransportError {
@@ -42,6 +44,9 @@ impl fmt::Display for TransportError {
                 write!(f, "transport timed out after {after_ms}ms")
             }
             TransportError::Disconnected => write!(f, "transport is disconnected"),
+            TransportError::Unconfirmed => {
+                write!(f, "sent, but no answer came back: it may have arrived")
+            }
             TransportError::Rejected { status } => {
                 write!(f, "the other end refused it with status {status}")
             }

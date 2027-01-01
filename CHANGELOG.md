@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- The watchdog has its own thread and a stalled request body holds no worker, so slow clients cannot silence either.
+- A stop that does not arrive is sent again; stops never wait behind an order; `/stats` lists the pending ones.
+- An order that got no answer is watched and stopped; `SIGTERM` stops the joints before the process ends.
+- The zones and the enforced shadow read the order with the same reader that delivers it.
+- Without a controller a real order says it was only recorded, and the twin is not told a position.
+- An unknown command or an unknown, repeated or valueless option ends with code 2.
+- The service unit opens `GET /health`, the health path of the manifest.
+- Documentation: examples that give the result they show, and what the token protects.
+
 - READMEs: the build section states the current number of Rust tests (289).
 
 ### Changed

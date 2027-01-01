@@ -13,7 +13,7 @@
 //! CLI already uses; this closes the "only reachable as a one-shot CLI"
 //! gap, not the still-deferred real gRPC/WebSocket transport question.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -23,7 +23,9 @@ use tiny_http::{Header, Method, Response, Server};
 
 use crate::access::bearer_matches;
 use crate::audit::{caller_label, Audit, AuditEntry};
-use crate::bridge::{Bridge, CommandSink, RecordingSink, RouteOutcome, SimulatedTransport};
+use crate::bridge::{
+    Bridge, CommandSink, RecordingSink, RouteOutcome, SimulatedTransport, TransportError,
+};
 use crate::certificate::{verify, Certificate, CertificatePolicy, NonceCache, TrustedKeys};
 use crate::interlock::TwinRiskReport;
 use crate::limits::JointLimits;
@@ -35,7 +37,7 @@ use crate::twin_link::{
     deliver, JointStateReport, MirrorOutcome, StateSequencer, StateSource, TwinStateSink,
 };
 use crate::twin_pass::{Proof as TwinPassProof, VerdictLedger};
-use crate::watchdog::{Leases, Validity, WatchdogConfig};
+use crate::watchdog::{Leases, Stop, Validity, WatchdogConfig};
 
 fn json_header() -> Header {
     Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap()
@@ -292,6 +294,10 @@ pub struct ServerConfig {
     /// `401` (after it is recorded in the audit log), whatever the address it came from. Simulation is not affected. `serve` turns it on unless
     /// `--allow-anonymous-real` is given; the default of the struct is off so that the earlier tests keep their meaning.
     pub require_identity_for_real: bool,
+    /// Set when the process is told to end: the workers leave, every joint with an order in force is stopped.
+    pub stop: Arc<AtomicBool>,
+    /// Without a simulated robot nothing moves, so the twin is not told the commanded position. `serve` turns it on.
+    pub twin_only_moved: bool,
 }
 
 /// How old the state of the zones may be when nothing else is said.
@@ -343,7 +349,7 @@ pub fn run(server: Server, fault_injection: bool) {
     );
 }
 
-/// Like `run`, with an optional Bearer token: when set, every request except `GET /stats` (the health path of the manifest) must
+/// Like `run`, with an optional Bearer token: when set, every request except `GET /stats` (the counters, left open) must
 /// carry it. The real mode is then certified by default: see `InterlockConfig`.
 #[cfg(test)]
 pub fn run_with_token(server: Server, fault_injection: bool, token: Option<String>) {
@@ -370,8 +376,7 @@ struct State {
     nonces: NonceCache,
     audit: Audit,
     stats: Stats,
-    leases: Leases,
-    hold_sink: Box<dyn CommandSink + Send>,
+    leases: Arc<Mutex<Leases>>,
     twin_seq: StateSequencer,
     /// The report of a real command that was just delivered, made under the lock and sent after it is released.
     pending_twin: Option<JointStateReport>,
@@ -384,6 +389,7 @@ struct State {
 
 struct Shared {
     config: ServerConfig,
+    leases: Arc<Mutex<Leases>>,
     state: Mutex<State>,
 }
 
@@ -392,6 +398,16 @@ impl Shared {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
+    fn leases(&self) -> MutexGuard<'_, Leases> {
+        lock_leases(&self.leases)
+    }
+    fn stopping(&self) -> bool {
+        self.config.stop.load(Ordering::SeqCst)
+    }
+}
+
+fn lock_leases(leases: &Mutex<Leases>) -> MutexGuard<'_, Leases> {
+    leases.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// The answer to a request, built under the lock and sent after it is released.
@@ -431,15 +447,12 @@ pub fn run_with_config(server: Server, config: ServerConfig) {
     } else {
         config.workers
     };
+    let leases = Arc::new(Mutex::new(Leases::new(config.watchdog)));
     let state = State {
         nonces: NonceCache::default(),
         audit: Audit::new(config.audit_log.clone()),
         stats: Stats::default(),
-        leases: Leases::new(config.watchdog),
-        hold_sink: match &config.sim_robot {
-            Some(sim) => Box::new((**sim).clone()),
-            None => Box::new(RecordingSink::default()),
-        },
+        leases: leases.clone(),
         twin_seq: StateSequencer::default(),
         pending_twin: None,
         twin_pass_required: config.twin_pass.required,
@@ -448,9 +461,16 @@ pub fn run_with_config(server: Server, config: ServerConfig) {
     };
     let shared = Arc::new(Shared {
         config,
+        leases,
         state: Mutex::new(state),
     });
     let server = Arc::new(server);
+    // The watchdog has a thread of its own that never reads from the network: no client can hold it.
+    let finished = Arc::new(AtomicBool::new(false));
+    let watchdog = {
+        let (shared, finished) = (shared.clone(), finished.clone());
+        std::thread::spawn(move || watchdog_loop(&shared, &finished))
+    };
     let mut handles = Vec::new();
     for _ in 1..workers {
         let (server, shared) = (server.clone(), shared.clone());
@@ -460,33 +480,56 @@ pub fn run_with_config(server: Server, config: ServerConfig) {
     for handle in handles {
         let _ = handle.join();
     }
+    finished.store(true, Ordering::SeqCst);
+    let _ = watchdog.join();
+    if shared.stopping() {
+        stop_everything(&shared);
+    }
 }
 
-fn worker_loop(server: &Server, shared: &Shared) {
-    loop {
-        // The watchdog runs between requests, in every worker: a joint whose lease ran out is stopped even when nothing arrives any more.
-        {
-            let mut state = shared.lock();
-            let State {
-                leases,
-                hold_sink,
-                audit,
-                stats,
-                ..
-            } = &mut *state;
-            stop_lapsed_leases(leases, hold_sink.as_mut(), audit, stats);
-        }
+/// On the way out: every joint with an order in force is stopped and the session record is sent.
+fn stop_everything(shared: &Shared) {
+    let stops = shared.leases().stop_all(now_ms());
+    let mut records = send_stops(shared, stops);
+    // an order in flight may hold the lock for as long as its timeout: the records wait, the stops did not
+    record_stops(&mut shared.lock(), &mut records);
+    if let Some(recorder) = &shared.config.recorder {
+        recorder.flush(Duration::from_secs(5));
+    }
+    eprintln!("[hil-bridge] stopped");
+}
+
+/// A body the HTTP library has not read by itself: waiting for it can take for ever.
+fn body_may_stall(request: &tiny_http::Request) -> bool {
+    request.body_length().is_some_and(|length| length > 1024)
+        || request.headers().iter().any(|h| {
+            let name = h.field.as_str().as_str();
+            name.eq_ignore_ascii_case("transfer-encoding") || name.eq_ignore_ascii_case("expect")
+        })
+}
+
+fn serve_one(server_addr: &tiny_http::ListenAddr, request: tiny_http::Request, shared: &Shared) {
+    let credential = shared.config.token.is_some() || shared.config.identity_key.is_some();
+    if let Some(request) = crate::host_guard::screen(request, server_addr, credential) {
+        answer_isolated(shared, || handle_request(request, shared));
+    }
+}
+
+fn worker_loop(server: &Server, shared: &Arc<Shared>) {
+    while !shared.stopping() {
         let request = match server.recv_timeout(Duration::from_millis(WATCHDOG_TICK_MS)) {
             Ok(Some(request)) => request,
             Ok(None) => continue,
             Err(_) => break,
         };
-        let credential = shared.config.token.is_some() || shared.config.identity_key.is_some();
-        let Some(request) = crate::host_guard::screen(request, &server.server_addr(), credential)
-        else {
-            continue;
-        };
-        answer_isolated(shared, || handle_request(request, shared));
+        let addr = server.server_addr();
+        if body_may_stall(&request) {
+            // a thread of its own (the HTTP library already keeps one per connection): the workers stay free for everybody else
+            let shared = shared.clone();
+            std::thread::spawn(move || serve_one(&addr, request, &shared));
+        } else {
+            serve_one(&addr, request, shared);
+        }
     }
 }
 
@@ -584,6 +627,10 @@ fn handle_request(mut request: tiny_http::Request, shared: &Shared) {
 
     if path == "/stats" && request.method() == &Method::Get {
         let body = {
+            let (active_leases, stop_pending) = {
+                let leases = shared.leases();
+                (leases.active(now_ms()), leases.pending_stops())
+            };
             let state = shared.lock();
             let stats = &state.stats;
             json!({
@@ -607,7 +654,8 @@ fn handle_request(mut request: tiny_http::Request, shared: &Shared) {
                 "watchdogStopFailures": stats.watchdog_stop_failures,
                 "watchdogRequiresValidity": config.watchdog.require_validity,
                 "watchdogMaxValidForMs": config.watchdog.max_valid_for_ms,
-                "activeLeases": state.leases.active(now_ms()),
+                "activeLeases": active_leases,
+                "watchdogStopPending": stop_pending,
                 "certifiedMode": !config.interlock.trusted_keys.is_empty(),
                 "unsignedRiskAllowed": config.interlock.allow_unsigned_risk,
                 "twinLinked": config.twin.is_some(),
@@ -732,7 +780,7 @@ fn handle_request(mut request: tiny_http::Request, shared: &Shared) {
                 Series::gauge(
                     "hydra_umc_hil_bridge_active_leases",
                     "Joints with a valid command lease.",
-                    state.leases.active(now_ms()) as f64,
+                    shared.leases().active(now_ms()) as f64,
                 ),
                 Series::gauge(
                     "hydra_umc_hil_bridge_certified_mode",
@@ -974,6 +1022,9 @@ fn handle_request(mut request: tiny_http::Request, shared: &Shared) {
         refused
     } else {
         match path.as_str() {
+            "/route" if shared.stopping() => {
+                Reply::json(503, json!({"error": "the bridge is stopping"}))
+            }
             "/route" => {
                 let (reply, pending) = {
                     let mut state = shared.lock();
@@ -999,8 +1050,12 @@ fn handle_request(mut request: tiny_http::Request, shared: &Shared) {
                 // The twin is told AFTER the lock is released: the call can take as long as its timeout, and the command already went.
                 match pending {
                     Some(report) => {
-                        let outcome = report_to_twin(shared, &report, &info);
-                        let mut reply = reply.with("X-Twin-Report", outcome.kind());
+                        let told = if config.sim_robot.is_none() && config.twin_only_moved {
+                            "not_sent_no_controller"
+                        } else {
+                            report_to_twin(shared, &report, &info).kind()
+                        };
+                        let mut reply = reply.with("X-Twin-Report", told);
                         // then, if asked for, what the twin predicts for the joint that just moved (information only)
                         // (with the shadow enforced the twin was already asked before the command went)
                         if let Some(shadow) = config
@@ -1102,16 +1157,16 @@ fn handle_twin_pass_register(raw: &str, shared: &Shared, info: &RequestInfo) -> 
     Reply::json(200, body)
 }
 
-/// Whether a `/route` body asks for the real mode (anything that cannot be read counts as the simulation: it never reaches the hardware).
+/// Whether a `/route` body asks for the real mode (anything that cannot be read is refused before it reaches the hardware).
 fn route_mode_is_real(raw: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(raw)
-        .ok()
-        .and_then(|v| {
-            v.get("mode")
-                .and_then(serde_json::Value::as_str)
-                .map(|m| m == "real")
-        })
-        .unwrap_or(false)
+    real_order(raw).is_some()
+}
+
+/// The joint and position of a real order, read with the very reader that will deliver it: however the body is written, a check
+/// before the routing and the routing see the same order.
+fn real_order(raw: &str) -> Option<(String, f64)> {
+    let req: RouteRequest = serde_json::from_str(raw).ok()?;
+    (req.mode == Mode::Real && req.position.is_finite()).then_some((req.joint, req.position))
 }
 
 fn zones_max_age_ms(config: &ServerConfig) -> u64 {
@@ -1125,21 +1180,100 @@ fn zones_max_age_ms(config: &ServerConfig) -> u64 {
 /// How often the watchdog looks at the leases while no request arrives.
 const WATCHDOG_TICK_MS: u64 = 50;
 
-/// Stops every joint whose lease ran out and records each stop. A stop that could not be done is counted and recorded as not delivered.
-fn stop_lapsed_leases(
-    leases: &mut Leases,
-    sink: &mut dyn CommandSink,
-    audit: &mut Audit,
-    stats: &mut Stats,
-) {
-    for stop in leases.due_stops(now_ms()) {
-        let destination = sink.name();
+/// The longest a stop waits for its answer: it is tried again, so a short wait beats a long one.
+const STOP_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// One stop that was tried.
+struct StopRecord {
+    stop: Stop,
+    result: Result<(), TransportError>,
+    sink: &'static str,
+    /// Written to the audit log: the first failure of a lease and its delivery, not every retry.
+    audited: bool,
+}
+
+/// Stops what ran out, on its own clock. The records wait for the state when an order holds it: a stop never does.
+fn watchdog_loop(shared: &Shared, finished: &AtomicBool) {
+    let mut records = Vec::new();
+    while !finished.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(WATCHDOG_TICK_MS));
+        let due = shared.leases().due_stops(now_ms());
+        records.extend(send_stops(shared, due));
+        if !records.is_empty() {
+            match shared.state.try_lock() {
+                Ok(mut state) => record_stops(&mut state, &mut records),
+                Err(std::sync::TryLockError::Poisoned(p)) => {
+                    record_stops(&mut p.into_inner(), &mut records)
+                }
+                Err(std::sync::TryLockError::WouldBlock) => {}
+            }
+        }
+    }
+    if !records.is_empty() {
+        record_stops(&mut shared.lock(), &mut records);
+    }
+}
+
+/// Sends the stops, all at once: one joint never waits for the answer about another.
+fn send_stops(shared: &Shared, stops: Vec<Stop>) -> Vec<StopRecord> {
+    let sim = shared.config.sim_robot.as_deref();
+    let send = |stop: Stop| -> (Stop, Result<(), TransportError>, &'static str) {
+        let mut sink: Box<dyn CommandSink> = match sim {
+            Some(sim) => {
+                let mut sink = sim.clone();
+                sink.timeout = sink.timeout.min(STOP_TIMEOUT);
+                Box::new(sink)
+            }
+            None => Box::new(RecordingSink::default()),
+        };
         let result = sink.stop(&stop.joint);
+        let name = sink.name();
+        (stop, result, name)
+    };
+    let sent: Vec<_> = std::thread::scope(|scope| {
+        let handles: Vec<_> = stops
+            .into_iter()
+            .map(|stop| scope.spawn(|| send(stop)))
+            .collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    sent.into_iter()
+        .map(|(stop, result, sink)| {
+            let audited = match &result {
+                Ok(()) => {
+                    shared.leases().stop_confirmed(&stop.joint);
+                    true
+                }
+                Err(_) => shared.leases().stop_failed(&stop, now_ms()),
+            };
+            StopRecord {
+                stop,
+                result,
+                sink,
+                audited,
+            }
+        })
+        .collect()
+}
+
+/// Counts every attempt and writes to the audit log those that tell something new.
+fn record_stops(state: &mut State, records: &mut Vec<StopRecord>) {
+    let State { audit, stats, .. } = state;
+    for record in records.drain(..) {
+        let StopRecord {
+            stop,
+            result,
+            sink: destination,
+            audited,
+        } = record;
         let delivered = result.is_ok();
         if delivered {
             stats.watchdog_stops += 1;
         } else {
             stats.watchdog_stop_failures += 1;
+        }
+        if !audited {
+            continue;
         }
         eprintln!(
             "[hil-bridge] watchdog: no valid command for joint {:?} since {} ms, stop delivered={}",
@@ -1169,6 +1303,28 @@ fn stop_lapsed_leases(
             stats.audit_failures += 1;
             eprintln!("[hil-bridge] audit failure for a watchdog stop: {e}");
         }
+    }
+}
+
+const NO_CONTROLLER: &str = "no controller: the order was only recorded, nothing moved";
+
+/// The sink of the real orders, remembering that one of them got no answer.
+struct Watched<'a> {
+    inner: &'a mut dyn CommandSink,
+    unconfirmed: bool,
+}
+
+impl CommandSink for Watched<'_> {
+    fn send(&mut self, command: &JointCommand) -> Result<(), TransportError> {
+        let result = self.inner.send(command);
+        self.unconfirmed |= result == Err(TransportError::Unconfirmed);
+        result
+    }
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+    fn stop(&mut self, joint: &str) -> Result<(), TransportError> {
+        self.inner.stop(joint)
     }
 }
 
@@ -1329,6 +1485,12 @@ fn handle_route(raw: &str, state: &mut State, context: &RouteContext, info: &Req
         None => &mut recording_sim,
     };
 
+    let mut watched = Watched {
+        inner: real_sink,
+        unconfirmed: false,
+    };
+    let real_sink = &mut watched;
+
     // Where this order goes when it is delivered, so that "delivered" is not read as "it reached the robot".
     let destination = match req.mode {
         Mode::Real => real_sink.name(),
@@ -1392,7 +1554,7 @@ fn handle_route(raw: &str, state: &mut State, context: &RouteContext, info: &Req
                 // command and a refusal of `twin_pass` have a counter of their own
                 let mut counted_apart = false;
                 let report = if let Err(reason) =
-                    leases.check(&command.joint, validity.as_ref(), now_ms())
+                    lock_leases(leases).check(&command.joint, validity.as_ref(), now_ms())
                 {
                     stats.stale_commands += 1;
                     counted_apart = true;
@@ -1432,14 +1594,27 @@ fn handle_route(raw: &str, state: &mut State, context: &RouteContext, info: &Req
             }
         }
     };
-    if req.mode == Mode::Real && outcome == RouteOutcome::SentReal {
+    // An order that got no answer may be moving the joint: it is watched, and its point of the trajectory is used up.
+    let unconfirmed = real_sink.unconfirmed;
+    if req.mode == Mode::Real && (outcome == RouteOutcome::SentReal || unconfirmed) {
         if let Some((nonce, valid_until_ms, index)) = &twin_pass_matched {
             twin_pass_ledger.mark(nonce, *valid_until_ms, *index, &command.joint, now_ms());
         }
-        if let Some(validity) = &validity {
-            leases.grant(&command.joint, command.position, validity);
+        match &validity {
+            Some(validity) => lock_leases(leases).grant(&command.joint, command.position, validity),
+            // no window and no answer: stop it now
+            None if unconfirmed => lock_leases(leases).grant(
+                &command.joint,
+                command.position,
+                &Validity {
+                    issued_at_ms: now_ms(),
+                    valid_for_ms: 0,
+                    seq: None,
+                },
+            ),
+            None => {}
         }
-        if context.twin_linked {
+        if context.twin_linked && outcome == RouteOutcome::SentReal {
             let seq = twin_seq.next(&command.joint, now_ms());
             *pending_twin = Some(JointStateReport {
                 joint: command.joint.clone(),
@@ -1471,6 +1646,8 @@ fn handle_route(raw: &str, state: &mut State, context: &RouteContext, info: &Req
             eprintln!("[hil-bridge] audit failure for an order that was already decided: {e}");
         }
     }
+    let only_recorded =
+        req.mode == Mode::Real && outcome == RouteOutcome::SentReal && destination == "recording";
     match &outcome {
         RouteOutcome::SentReal => stats.routed_real += 1,
         RouteOutcome::SentSimulation => stats.routed_simulation += 1,
@@ -1489,7 +1666,13 @@ fn handle_route(raw: &str, state: &mut State, context: &RouteContext, info: &Req
         );
     }
     eprintln!("{}", outcome.log_line(req.mode));
-    Reply::json(200, serde_json::to_value(&outcome).unwrap())
+    let reply = Reply::json(200, serde_json::to_value(&outcome).unwrap());
+    let reply = if only_recorded {
+        reply.with("X-Warning", NO_CONTROLLER)
+    } else {
+        reply
+    };
+    reply
         .with("X-Outcome-Kind", outcome.kind())
         .with("X-Sink", destination)
         .with(
@@ -1742,15 +1925,8 @@ fn shadow_precheck(
     info: &RequestInfo,
 ) -> Option<Reply> {
     use crate::collision_shadow::ShadowOutcome;
-    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    if value.get("mode").and_then(serde_json::Value::as_str) != Some("real") {
-        return None;
-    }
-    let joint = value.get("joint").and_then(serde_json::Value::as_str)?;
-    let position = value
-        .get("position")
-        .and_then(serde_json::Value::as_f64)
-        .filter(|p| p.is_finite())?;
+    let (joint, position) = real_order(raw)?;
+    let joint = joint.as_str();
     let outcome = crate::collision_shadow::ask(shadow, joint, position);
     let mut state = shared.lock();
     state.stats.shadow_last = Some(outcome.kind());
@@ -1851,15 +2027,8 @@ fn zones_precheck(
     raw: &str,
     info: &RequestInfo,
 ) -> Option<Reply> {
-    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    if value.get("mode").and_then(serde_json::Value::as_str) != Some("real") {
-        return None;
-    }
-    let joint = value.get("joint").and_then(serde_json::Value::as_str)?;
-    let position = value
-        .get("position")
-        .and_then(serde_json::Value::as_f64)
-        .filter(|p| p.is_finite())?;
+    let (joint, position) = real_order(raw)?;
+    let joint = joint.as_str();
     let verdict = zones.state();
     let decision =
         crate::safety_zones::assess(&verdict, now_ms(), zones_max_age_ms(&shared.config));
@@ -2578,7 +2747,7 @@ mod tests {
     #[test]
     fn with_a_token_a_request_without_it_is_refused_but_the_health_path_stays_open() {
         let port = start_test_server_with_token();
-        // the health path of the manifest is open for the service registry
+        // the counters are open for the service registry
         assert_eq!(get_status_with_headers(port, "/stats", ""), 200);
         // everything else needs the token, even a path that does not exist
         assert_eq!(get_status_with_headers(port, "/nope", ""), 401);

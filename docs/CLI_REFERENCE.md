@@ -59,7 +59,7 @@ SENT: routed to HYDRA-UMC-TWIN (simulation)
 
 ```
 $ hydra-umc-hil-bridge route --mode real --joint j1 --position 0.5 --clear-distance 2.0
-SENT: routed to real HYDRA-UMC controller
+SENT: recorded only, no controller is connected (nothing moved)
 ```
 
 **Real mode, no report** — blocked, exit `1`:
@@ -169,14 +169,14 @@ $ hydra-umc-hil-bridge serve --addr 127.0.0.1 --port 8113
 ```bash
 $ curl -X POST http://127.0.0.1:8113/route \
     -H 'Content-Type: application/json' \
-    -d '{"mode":"real","joint":"shoulder","position":1.0,"risk":{"collision_imminent":true,"distance_m":0.02}}'
-{"BlockedByInterlock":{"reason":"twin reports imminent collision at 0.020m"}}
+    -d '{"mode":"simulation","joint":"shoulder","position":1.0}'
+"SentSimulation"
 ```
 
 Every `POST` must be declared as `Content-Type: application/json` (otherwise
 `415`) and must not carry an `Origin` header (`403`): a web page can send a
-"simple" cross-site `POST` to a loopback port without any preflight, and this
-API has no authentication, so requests that look like they come from a browser
+"simple" cross-site `POST` to a loopback port without any preflight, and without a
+token this API has no authentication, so requests that look like they come from a browser
 are refused. Local tools and services do not send `Origin`.
 
 `mode` is `"real"` or `"simulation"`; `risk` mirrors `--collision-risk --distance`
@@ -205,17 +205,18 @@ command for an unknown joint or a position outside its range is refused (counted
 
 **`GET /stats`** — `200` with the process-lifetime counters: `role`,
 `routedReal`, `routedSimulation`, `blockedByInterlock`, `transportFailures`,
-`mirrored`, `mirrorFailures`, `malformedRequests` and `notFound`. `workerPanics` counts the requests that ended in a panic: each one
+`mirrored`, `mirrorFailures`, `malformedRequests` and `notFound`. `watchdogStopPending` lists the joints whose stop was tried and has not arrived yet. `workerPanics` counts the requests that ended in a panic: each one
 is lost alone, and the worker that ran it goes on.
 
 **Where an order went.** The answer of `POST /route` carries `X-Sink: recording|sim_robot|simulated_transport`, and the `outcome` and
-`watchdog` records of the audit carry the same value in `sink`. A delivered order reached that place; none of the three is a real robot.
+`watchdog` records of the audit carry the same value in `sink`. A delivered order reached that place; none of the three is a real robot. A real order that only reached the recording also carries
+`X-Warning: no controller: the order was only recorded, nothing moved`, and the twin is not told a position (`X-Twin-Report: not_sent_no_controller`).
+An order sent to the simulated robot that got no answer is a `TransportFailure` that "may have arrived": its lease is kept, so the watchdog stops the joint.
 
 A known path with the wrong method (`GET /route`, `POST /stats`) is `405`
 with an `Allow` header; any other path is `404`.
-There is no authentication - same as every other loopback-only internal API
-on the CM5 (see the systemd unit's own `RestrictAddressFamilies`/
-`ProtectSystem` hardening for what it relies on instead).
+On loopback no token is needed, except for a real order (`401` without the token or a signed identity). With a token
+configured every route but `GET /stats` and `GET /health` requires it.
 
 `serve --identity-key-file FILE` (or `HYDRA_UMC_HIL_BRIDGE_IDENTITY_KEY_FILE`; off by default) accepts the signed token of HYDRA-UMC-SERVER next to the token of the service: a viewer may read but not change, and a request with no credential is refused even on loopback, `GET /health` and `GET /stats` included.
 
@@ -233,7 +234,7 @@ Runs `simulate --json` of HYDRA-UMC-PHYSICS-REPLICA (the program at `--simulator
 |------|---------|
 | `0` | ok — command reached its sink (`SentReal`/`SentSimulation`), or `mirror` delivered |
 | `1` | `route` in real mode: the safety interlock blocked the command |
-| `2` | usage error — missing/malformed `--mode`, `--joint`, or `--position` (a flag followed by another flag has no value; an empty joint or a non-finite position is refused) |
+| `2` | usage error — an unknown command, an unknown, repeated or valueless option, missing/malformed `--mode`, `--joint`, or `--position` (a flag followed by another flag has no value; an empty joint or a non-finite position is refused) |
 | `3` | transport failure — the interlock allowed the command, but delivery to the sink was not confirmed (disconnected or timed out) |
 
 ## Not yet wired in
@@ -267,13 +268,15 @@ command, too old, from the future or already used, answers `200` with `{"Blocked
 | `--max-valid-for-ms N` | | Longest validity window accepted for a real command, 1 to 60000 (default 1000). |
 | `--allow-undated-commands` | `HYDRA_UMC_HIL_BRIDGE_ALLOW_UNDATED_COMMANDS=1` | Accept a real command without `issued_at_ms` and `valid_for_ms`. Off by default; announced at every start: such a command stays in force if its producer stops. |
 | `--urdf FILE` | `HYDRA_UMC_HIL_BRIDGE_URDF` | The URDF of the robot. A real command for a joint it does not have, a fixed joint, a joint that follows another (`<mimic>`) or a position outside the `lower`/`upper` of its `<limit>` is blocked (`BlockedByInterlock`, counted in `outsideLimits`) before its certificate is used. `continuous` joints have no position limit. A URDF without a usable `<limit>` stops the start. Simulation mode is not gated. |
-| `--workers N` | | Requests served at once, 1 to 256 (default 8). A stuck client holds one worker; real orders are still decided one at a time. |
+| `--workers N` | | Requests served at once, 1 to 256 (default 8). A body the HTTP library has not already read is read by a thread of its own, so a stalled client holds no worker; real orders are still decided one at a time. |
 
 `GET /audit` (behind the Bearer token when there is one) answers `{"records": [...last 200...], "file": bool}`. A record has `at_ms`, `phase`, `caller`
 (the `X-Hydra-Caller` header, or `unidentified`), `peer`, `authenticated`, `mode`, `joint`, `position`, `certificate_key_id`, `certificate_nonce` and, for an outcome, `kind`,
 `delivered` and `reason`. `GET /stats` adds `uncertified`, `auditFailures`, `certifiedMode` and `unsignedRiskAllowed`.
 
-**Validity window and watchdog.** A `POST /route` in real mode carries `issued_at_ms` (milliseconds since the epoch), `valid_for_ms` (1 up to `--max-valid-for-ms`) and, optionally, a `seq` that must grow for each joint. A command that is already expired, issued more than 2 s in the future, good for too long or not newer than the last accepted for its joint is blocked (`BlockedByInterlock`) before its certificate is used. A delivered command holds a lease on its joint until `issued_at_ms + valid_for_ms`; when it ends without a newer valid command the bridge stops the joint itself (`phase` `watchdog`, `kind` `watchdog_stop` in the audit) whether the producer is alive or not. `GET /stats` adds `outsideLimits`, `urdfLimits` (joints read from the URDF, `null` without one), `workers`, `staleCommands`, `watchdogStops`, `watchdogStopFailures`, `watchdogRequiresValidity`, `watchdogMaxValidForMs` and `activeLeases`. The stop reaches the same recording sink as the commands, because no transport is wired in yet.
+**Validity window and watchdog.** A `POST /route` in real mode carries `issued_at_ms` (milliseconds since the epoch), `valid_for_ms` (1 up to `--max-valid-for-ms`) and, optionally, a `seq` that must grow for each joint. A command that is already expired, issued more than 2 s in the future, good for too long or not newer than the last accepted for its joint is blocked (`BlockedByInterlock`) before its certificate is used. A delivered command holds a lease on its joint until `issued_at_ms + valid_for_ms`; when it ends without a newer valid command the bridge stops the joint itself (`phase` `watchdog`, `kind` `watchdog_stop` in the audit) whether the producer is alive or not. `GET /stats` adds `outsideLimits`, `urdfLimits` (joints read from the URDF, `null` without one), `workers`, `staleCommands`, `watchdogStops`, `watchdogStopFailures`, `watchdogRequiresValidity`, `watchdogMaxValidForMs` and `activeLeases`. The watchdog has a thread of its own. Stops are sent at once, without waiting for an order in flight, each with at most 500 ms for its answer; one that does not arrive is sent again until it does. The stop reaches the same place as the commands (the recording, or the simulated robot with `--sim-robot`).
+
+**Stopping the bridge.** On `SIGTERM` or `SIGINT` the bridge takes no new real order, stops every joint that holds one, sends the rest of the session record and ends.
 
 
 ## Telling the twin where the real joints are (`serve --twin-url`)

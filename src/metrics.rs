@@ -7,7 +7,7 @@
 //!
 //! The numbers are the ones `GET /stats` already gives, in the shape a monitor reads: how many commands were routed, blocked, refused or
 //! failed, how the watchdog and the link to the twin are doing. No joint, position, certificate, token or address is ever a metric. Unlike
-//! `/stats` (the health path of the manifest) the route is behind the token when the bridge has one, because it tells how many real commands
+//! `/stats` the route is behind the token when the bridge has one, because it tells how many real commands
 //! were issued and refused.
 
 use std::fmt::Write as _;

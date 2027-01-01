@@ -18,7 +18,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
   <img src="https://img.shields.io/badge/Rust-2021-DEA584.svg" alt="Rust">
   <img src="https://img.shields.io/badge/Safety-Interlock-gated-red.svg" alt="Safety">
-  <img src="https://img.shields.io/badge/Tests-289%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-296%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.2.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -35,7 +35,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | 版本 | `0.2.1` |
 | 成熟度 | 可用 |
-| 测试 | 289 (`cargo test`) |
+| 测试 | 296 (`cargo test`) |
 | 技术栈 | Rust / hardware-in-the-loop I/O |
 | 目标 | HYDRA-UMC 工作单元的 Raspberry Pi CM5 |
 | 真实硬件 | 仅模拟：使用模拟器、替身或仿真测试；此版本没有在真实硬件上运行的记录 |
@@ -51,7 +51,7 @@ GPL-3.0-or-later - see LICENSE
 | 领域 | 状态 | 在这里的含义 |
 |---|---|---|
 | 软件 | 🟡 | 主要用途可用；本 README 中的诚实性检查列出了仍然缺少的内容 |
-| 测试 | 🟢 | 289 项自动测试，每次变更都会运行 |
+| 测试 | 🟢 | 296 项自动测试，每次变更都会运行 |
 | 真实硬件 | 🟠 | 仅模拟：使用模拟器、替身或仿真测试；此版本没有在真实硬件上运行的记录 |
 | 集成 | 🟠 | 其消息和路由已对照 SDK 的共享契约检查；尚未与真实设备一起运行 |
 | 安全性 | 🟠 | 有一些保护措施（令牌、对输入的限制），但并非都有测试覆盖；项目之外无人审查过 |
@@ -124,7 +124,7 @@ flowchart LR
 
 ## ✨ 功能
 
-* 🔑 **可选的 Bearer 令牌：** 在回环地址上 API 不需要令牌；在非回环地址上，没有令牌 `serve` 就拒绝启动（`--token-file` 或 `HYDRA_UMC_HIL_BRIDGE_TOKEN`）。设置令牌后，每个请求都必须发送 `Authorization: Bearer <token>`（恒定时间比较）；只有清单声明的健康路径 `GET /stats` 保持开放。*(已实现)*
+* 🔑 **可选的 Bearer 令牌：** 在回环地址上 API 不需要令牌；在非回环地址上，没有令牌 `serve` 就拒绝启动（`--token-file` 或 `HYDRA_UMC_HIL_BRIDGE_TOKEN`）。设置令牌后，每个请求都必须发送 `Authorization: Bearer <token>`（恒定时间比较）；只有 `GET /stats`（计数器）保持开放；清单声明的健康路径是 `GET /health`，由服务单元开启。*(已实现)*
 * 🛡️ **安全联锁（v0）：** 真实的 `route` 子命令会在孪生系统的风险报告指出碰撞即将发生时，阻止发往真实硬件的指令——下方"诚实说明"给出了今天到底能跑什么。
 * 🧯 **联锁采用故障关闭（v0）：** 在 `real` 模式下，只有带有表明路径畅通的孪生风险报告时才会转发命令：没有报告就会被阻止（以前省略报告等于“无碰撞”，足以到达硬件），距离为 NaN 会被阻止，即使孪生没有设置 `collision_imminent`，间隙不足 5 厘米也会被阻止（`MIN_CLEARANCE_M`）。`--clear-distance 米数` 可向 CLI 提供畅通报告；超过 16 KB 的请求体会被以 `413` 拒绝。在孪生传输实现之前，调用方在同一请求中发送的报告仍只是调用方的一面之词。*（已实现）*
 * 🔏 **真实命令由孪生体认证,每条指令都有记录:** 在 `real` 模式下,放行命令的报告不再是调用方自己写的那份。请求携带 `certificate`,即用 HYDRA-UMC-TWIN 的 Ed25519 密钥为恰好该关节和位置签名的风险报告;桥接只持有公钥(`--twin-public-key-file`),会拒绝伪造的、属于另一条命令的、超过 2 秒(`--certificate-max-age-ms`)或已被使用过的证书。未配置密钥时,真实模式会阻止所有命令;`--allow-unsigned-risk`(仅限台架使用,每次启动都会提示)会重新相信调用方的报告。每条真实指令在被裁决之前都会被记录(来自 `X-Hydra-Caller` 的调用方、对端地址、是否出示了 Bearer 令牌、证书和结果):使用 `--audit-log 文件` 时追加到文件,如果记录无法写入则拒绝该指令;`GET /audit` 列出最近的记录。一个固定的测试向量(已用独立的 RFC 8032 实现核对)由两个仓库共同验证。*(已实现,已针对真实的孪生体二进制程序试过;从未针对硬件)*
@@ -140,6 +140,7 @@ flowchart LR
 * 🚧 **碰撞影子可强制执行（默认关闭）：** 使用 `--collision-shadow-enforce` 时，在路由真实指令之前，于 `--collision-shadow-timeout-ms` 的等待时限内先询问孪生体；预测到接触则拒绝该指令（`409`），孪生体未在时限内回答同样拒绝（`503`）：指令绝不会未经检查就发出。模拟指令不会被询问。尚未用真实机器人试过。
 * 🩺 **统一的 `GET /health`，默认关闭：** `serve --health-open`（或 `HYDRA_UMC_HIL_BRIDGE_HEALTH_OPEN=1`）使服务以 `{"status": "ok", "service": ..., "version": ...}` 响应 `GET /health`，家族中每个服务的响应体相同；没有该开关时，该路由像不存在的路由一样返回 `404`。非回环地址的调用方必须出示服务的 bearer 令牌，响应体不含路径、配置或密钥。
 * 🪪 **HYDRA-UMC-SERVER 的身份（默认关闭）：** `serve --identity-key-file 文件`（或 `HYDRA_UMC_HIL_BRIDGE_IDENTITY_KEY_FILE=文件`）会让服务在自己的令牌之外，也接受服务器在登录时签发的已签名令牌：查看者只能读取而不能更改，没有凭据的请求即使在环回地址上也会被拒绝。不开启该开关时一切照旧。
+* 🛟 **不依赖他人的停止：** 看门狗有自己的线程；始终不发送请求体的客户端不占用任何工作线程；未送达的停止指令会重发；没有应答的指令会持续监视；收到 `SIGTERM` 时先停止关节再退出进程；未知选项会阻止启动。*(已实现；从未接过硬件)*
 
 **诚实说明——今天实际运行的内容：** `route --mode real|simulation --joint 名称 --position 数值 [--collision-risk] [--distance 米数] [--transport-latency-ms 毫秒] [--transport-timeout-ms 毫秒] [--transport-disconnected]` 会做出真实的路由决策——`simulation` 模式总是发送，`real` 模式受真实安全联锁约束，在没有孪生体风险报告、设置了 `--collision-risk`、距离为 NaN 或余量小于 5 厘米时就会阻止指令（`--clear-distance 米数` 可提供无碰撞报告）。`mirror --joint 名称 --position 数值` 会无条件镜像一条指令。`serve` 则把两者都以真实的 HTTP JSON 形式对外提供，而不再局限于一次性的 CLI 调用。三者默认都路由到一个内存中的接收器（`RecordingSink`，而非真正的控制器或真正的 HYDRA-UMC-TWIN 实例），如果传入上述传输层参数，则路由到一个真的会失败（超时/断开）的 `SimulatedTransport`——目前还没有 gRPC/WebSocket 传输层。具体已交付内容请参见 [`CHANGELOG.md`](CHANGELOG.md)，每个命令/端点请参见 [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md)，尚待完成的内容请参见下方路线图。
 
@@ -184,14 +185,14 @@ flowchart LR
 需要较新的稳定版 Rust 工具链（`cargo`）；Python 3 仅用于项目工具。
 
 ```bash
-cargo test                                                    # 289 tests, no hardware
+cargo test                                                    # 296 tests, no hardware
 bash run.sh        # Linux, macOS (run.bat on Windows)
 cargo run --release -- serve --port 8113 --token-file token.txt   # real mode also needs --twin-public-key-file
 ```
 
 ## 🧪 测试
 
-运行 `cargo test` 会执行 289 个 Rust 测试，它们位于 `src/` 的模块内，不需要硬件和网络。
+运行 `cargo test` 会执行 296 个 Rust 测试，它们位于 `src/` 的模块内，不需要硬件和网络。
 
 CI 运行 `HYDRA_UMC_CI=1 python tools/ci_validate.py`，检查清单、文档、八个 README 和图片。
 
@@ -202,7 +203,7 @@ CI 运行 `HYDRA_UMC_CI=1 python tools/ci_validate.py`，检查清单、文档�
 
 ```bash
 # Linux / macOS
-./build.sh   # 、`cargo test`（289 个测试），然后执行 `cargo build --release`
+./build.sh   # 、`cargo test`（296 个测试），然后执行 `cargo build --release`
 ./run.sh     # 运行 target/release/hydra-umc-hil-bridge，打印名称 + 版本 + 角色
 ```
 
@@ -219,7 +220,7 @@ run.bat
 
 ```bash
 ./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0
-# SENT: routed to real HYDRA-UMC controller
+# SENT: recorded only, no controller is connected (nothing moved)
 
 ./run.sh route --mode real --joint shoulder --position 0.5
 # BLOCKED: safety interlock refused to forward to real hardware (no twin risk report: a real command is not forwarded without one)
@@ -233,10 +234,10 @@ run.bat
 ./run.sh mirror --joint elbow --position -0.3
 # MIRRORED: joint 'elbow' = -0.300000 shadowed into the twin
 
-./run.sh route --mode real --joint shoulder --position 0.5 --transport-timeout-ms 100 --transport-latency-ms 500
+./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0 --transport-timeout-ms 100 --transport-latency-ms 500
 # TRANSPORT FAILURE: command was not confirmed delivered (transport timed out after 100ms)
 
-./run.sh route --mode real --joint shoulder --position 0.5 --transport-disconnected
+./run.sh route --mode real --joint shoulder --position 0.5 --clear-distance 2.0 --transport-disconnected
 # TRANSPORT FAILURE: command was not confirmed delivered (transport is disconnected)
 ```
 
@@ -252,8 +253,9 @@ run.bat
 # [hil-bridge] POST /route, POST /mirror, GET /stats
 
 curl -X POST http://127.0.0.1:8113/route \
-    -d '{"mode":"real","joint":"shoulder","position":1.0,"risk":{"collision_imminent":true,"distance_m":0.02}}'
-# {"BlockedByInterlock":{"reason":"twin reports imminent collision at 0.020m"}}
+    -H 'Content-Type: application/json' \
+    -d '{"mode":"simulation","joint":"shoulder","position":1.0}'
+# "SentSimulation"
 ```
 
 完整的 `POST /route`/`POST /mirror`/`GET /stats` 请求/响应契约见

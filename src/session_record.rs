@@ -147,6 +147,7 @@ pub struct Recorder {
     session: String,
     lake: Lake,
     sender: SyncSender<(Event, u64)>,
+    queued: std::sync::atomic::AtomicU64,
     last_ms: Mutex<u64>,
     pub counters: Arc<RecorderCounters>,
     /// `--replay`: `POST /replay` may read the session back.
@@ -197,6 +198,7 @@ impl Recorder {
             session: session.to_string(),
             lake,
             sender,
+            queued: Default::default(),
             last_ms: Mutex::new(0),
             counters,
             replay,
@@ -220,10 +222,26 @@ impl Recorder {
             at
         };
         match self.sender.try_send((event, at_ms)) {
-            Ok(()) => {}
+            Ok(()) => {
+                self.queued.fetch_add(1, Ordering::Relaxed);
+            }
             Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
                 self.counters.dropped.fetch_add(1, Ordering::Relaxed);
             }
+        }
+    }
+}
+
+impl Recorder {
+    /// Waits, at most `wait`, until every queued event was sent or given up: the process is about to end.
+    pub fn flush(&self, wait: Duration) {
+        let deadline = std::time::Instant::now() + wait;
+        while self.counters.recorded.load(Ordering::Relaxed)
+            + self.counters.failed.load(Ordering::Relaxed)
+            < self.queued.load(Ordering::Relaxed)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 }
@@ -499,6 +517,7 @@ mod tests {
             session: "s3".into(),
             lake: lake(&addr),
             sender,
+            queued: Default::default(),
             last_ms: Mutex::new(0),
             counters: Arc::new(RecorderCounters::default()),
             replay: false,
