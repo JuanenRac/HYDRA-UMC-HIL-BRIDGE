@@ -17,7 +17,8 @@ All notable changes to this project are documented here.
 
 ### Changed
 
-- The README files in the eight languages state the current number of automated tests, 289.
+- A regression test checks that the stop of one joint does not wait for the answer about another.
+- The README files in the eight languages state the current number of automated tests, 299.
 
 ### Fixed
 
